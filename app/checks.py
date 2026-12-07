@@ -22,6 +22,9 @@ CERT_FIELDS = ["insured_name"] + [
     for code, (_, limits) in COVERAGES.items()
     for part in ["insurer", "policy", "effective", "expires"] + [limit for limit, _ in limits]
 ]
+# The ADDL INSD box on an ACORD 25. The workers' comp row has none.
+ADDL_FIELDS = [f"{code}_addl_insd" for code in ("gl", "auto", "umb")]
+CERT_FIELDS += ADDL_FIELDS
 
 NAME_NOISE = {"inc", "incorporated", "llc", "ltd", "limited", "co", "corp", "corporation",
               "company", "the", "lp", "llp", "pc", "pllc", "dba"}
@@ -52,46 +55,64 @@ def parse_date(value):
         return None
 
 
+def active(cert, code, today):
+    effective, expires = parse_date(cert.get(f"{code}_effective")), parse_date(cert.get(f"{code}_expires"))
+    return bool(expires and expires > today and not (effective and effective > today))
+
+
 def check(vendor_name, requirements, cert, today, audience="owner"):
     """Return (status, [(level, reason), ...]).
 
     requirements maps limit fields (e.g. "auto_combined_single") to a dollar amount,
-    0 for "required but any amount", or None for "not required".
+    0 for "required but any amount", or None for "not required"; and "additional_insured" to truthy or None.
+    Reasons at GREEN level are notes that don't change the status.
     """
-    need = "you require" if audience == "owner" else "we require"
+    owner = audience == "owner"
+    need = "you require" if owner else "we require"
     if not cert:
         return RED, [(RED, "No certificate on file yet.")]
 
-    reasons = []
+    reasons, notes = [], []
     insured = (cert.get("insured_name") or "").strip()
     if not insured:
         reasons.append((RED, "The certificate doesn't show who is insured."))
     elif normalize_name(insured) != normalize_name(vendor_name):
         reasons.append((RED, f"The certificate is for “{insured}”, not “{vendor_name}”."))
 
-    earliest_expiry = None
+    # Umbrella beyond what is required of it can make up a shortfall in the limits under it.
+    umb_spare = 0
+    if active(cert, "umb", today):
+        umb_spare = max((cert.get("umb_each_occurrence") or 0) - (requirements.get("umb_each_occurrence") or 0), 0)
+
+    shown = []
     for code, (cover, limits) in COVERAGES.items():
         required = {f: requirements.get(f"{code}_{f}") for f, _ in limits}
         if all(v is None for v in required.values()):
             continue
-
         parts = [cert.get(f"{code}_{p}") for p in ("insurer", "policy", "effective", "expires")]
-        parts += [cert.get(f"{code}_{f}") for f, _ in limits]
-        if not any(parts):
+        if not any(parts + [cert.get(f"{code}_{f}") for f, _ in limits]):
             amounts = [money(v) for v in required.values() if v]
             wanted = f" {need.capitalize()} {' / '.join(amounts)}." if amounts else ""
             reasons.append((RED, f"No {cover.lower()} cover on the certificate.{wanted}"))
             continue
-
+        shown.append(code)
         for field, label in limits:
             wanted, have = required[field], cert.get(f"{code}_{field}")
             if not wanted:
                 continue
             if not have:
                 reasons.append((RED, f"{label} limit isn't shown, {need} {money(wanted)}."))
+            elif have < wanted and code != "umb" and have + umb_spare >= wanted:
+                notes.append((GREEN, f"{label} is {money(have)}; the umbrella makes up the rest of {money(wanted)}."))
             elif have < wanted:
                 reasons.append((RED, f"{label} is {money(have)}, {need} {money(wanted)}."))
 
+    if notes and "umb" not in shown:  # so far the only notes are umbrella top-ups
+        shown.append("umb")  # relied on, so its dates matter too
+
+    earliest_expiry = None
+    for code in shown:
+        cover = COVERAGES[code][0]
         effective = parse_date(cert.get(f"{code}_effective"))
         expires = parse_date(cert.get(f"{code}_expires"))
         if effective and effective > today:
@@ -111,10 +132,23 @@ def check(vendor_name, requirements, cert, today, audience="owner"):
         if earliest_expiry is None or expires < earliest_expiry:
             earliest_expiry = expires
 
-    if any(level == RED for level, _ in reasons):
-        return RED, [r for r in reasons if r[0] == RED] + [r for r in reasons if r[0] != RED]
-    if reasons:
-        return YELLOW, reasons
+    if requirements.get("additional_insured"):
+        holder = "you" if owner else "us"
+        can_list = [code for code in shown if f"{code}_addl_insd" in ADDL_FIELDS]
+        missing = [code for code in can_list if not cert.get(f"{code}_addl_insd")]
+        for code in missing:
+            reasons.append((RED, f"{COVERAGES[code][0]} doesn't list {holder} as additional insured "
+                                 f"(the ADDL INSD box isn't ticked)."))
+        if can_list and not missing:
+            notes.append((GREEN, "Additional insured is ticked, but only the endorsement actually grants it: "
+                                 + ("ask for a copy." if owner else "please send us a copy too.")))
+
+    reds = [r for r in reasons if r[0] == RED]
+    yellows = [r for r in reasons if r[0] == YELLOW]
+    if reds:
+        return RED, reds + yellows + notes
+    if yellows:
+        return YELLOW, yellows + notes
     if earliest_expiry:
-        return GREEN, [(GREEN, f"All required cover is in place until {nice_date(earliest_expiry)}.")]
-    return GREEN, [(GREEN, "Certificate is on file. No cover is required for this vendor.")]
+        return GREEN, [(GREEN, f"All required cover is in place until {nice_date(earliest_expiry)}.")] + notes
+    return GREEN, [(GREEN, "Certificate is on file. No cover is required for this vendor.")] + notes

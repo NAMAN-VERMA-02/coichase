@@ -14,10 +14,10 @@
 <section class="panel">
   <h2>Upload a spreadsheet</h2>
   <p>Save your list as CSV with these columns (blank means "not required"):</p>
-  <pre class="example">name,email,gl_each_occurrence,gl_aggregate,auto,workers_comp,umbrella
-ABC Plumbing LLC,office@abcplumbing.com,1M,2M,1M,yes,
-Sparks Electric,jo@sparks.com,"$1,000,000","$2,000,000",500k,1M,5M</pre>
-  <p class="hint">workers_comp: <code>yes</code>, or an employer's-liability amount. Amounts can be 1000000, $1M or 500k.</p>
+  <pre class="example">name,email,gl_each_occurrence,gl_aggregate,auto,workers_comp,umbrella,additional_insured
+ABC Plumbing LLC,office@abcplumbing.com,1M,2M,1M,yes,,yes
+Sparks Electric,jo@sparks.com,"$1,000,000","$2,000,000",500k,1M,5M,</pre>
+  <p class="hint">workers_comp: <code>yes</code>, or an employer's-liability amount. additional_insured: <code>yes</code> or blank. Amounts can be 1000000, $1M or 500k.</p>
   <form method="post" action="/vendors/import" enctype="multipart/form-data" class="stack">
     <label for="csv">Vendor list (CSV)</label>
     <input id="csv" type="file" name="file" accept=".csv,text/csv" required>

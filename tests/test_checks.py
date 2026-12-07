@@ -134,3 +134,55 @@ def test_helpers():
     assert money(500_000) == "$500k"
     assert money(750) == "$750"
     assert normalize_name("Smith & Sons, L.L.C.") == normalize_name("Smith and Sons")
+
+
+UMB = {"umb_insurer": "Big Excess", "umb_policy": "UM1", "umb_effective": "2026-01-01",
+       "umb_expires": "2027-12-07", "umb_each_occurrence": 1_000_000}
+
+
+def test_umbrella_makes_up_a_short_limit():
+    status, reasons = run(cert(gl_aggregate=1_000_000, **UMB))
+    assert status == GREEN
+    assert (GREEN, "General liability aggregate is $1M; the umbrella makes up the rest of $2M.") in reasons
+
+
+def test_umbrella_too_small_or_expired_does_not_help():
+    assert run(cert(gl_aggregate=500_000, **UMB))[0] == RED
+    assert run(cert(gl_aggregate=1_000_000, **dict(UMB, umb_expires="2026-12-01")))[0] == RED
+    assert run(cert(gl_aggregate=1_000_000, **dict(UMB, umb_effective="2027-01-01")))[0] == RED
+
+
+def test_umbrella_relied_on_expiring_soon_is_yellow():
+    status, reasons = run(cert(gl_aggregate=1_000_000, **dict(UMB, umb_expires="2026-12-20")))
+    assert status == YELLOW
+    assert (YELLOW, "Umbrella cover expires in 13 days (Dec 20, 2026).") in reasons
+
+
+def test_umbrella_only_counts_above_its_own_requirement():
+    reqs = dict(REQS, umb_each_occurrence=1_000_000)
+    assert run(cert(gl_aggregate=1_000_000, **UMB), reqs)[0] == RED
+    assert run(cert(gl_aggregate=1_000_000, **dict(UMB, umb_each_occurrence=2_000_000)), reqs)[0] == GREEN
+
+
+def test_umbrella_cannot_stand_in_for_a_missing_limit():
+    assert run(cert(gl_aggregate=None, **dict(UMB, umb_each_occurrence=5_000_000)))[0] == RED
+
+
+def test_additional_insured_required():
+    reqs = dict(REQS, additional_insured=True)
+    status, reasons = run(cert(), reqs)
+    assert status == RED
+    assert (RED, "General liability doesn't list you as additional insured (the ADDL INSD box isn't ticked).") in reasons
+    assert (RED, "Auto doesn't list you as additional insured (the ADDL INSD box isn't ticked).") in reasons
+
+    status, reasons = run(cert(gl_addl_insd=True, auto_addl_insd=True), reqs)
+    assert status == GREEN
+    assert "only the endorsement actually grants it" in reasons[-1][1]
+
+
+def test_additional_insured_not_asked_of_workers_comp_and_ignored_when_not_required():
+    reqs = {"wc_el_each_accident": 0, "additional_insured": True}
+    wc = cert(wc_insurer="State Fund", wc_policy="WC1", wc_expires="2027-06-01")
+    assert run(wc, reqs)[0] == GREEN
+    assert run(cert())[0] == GREEN
+    assert len(run(wc, reqs)[1]) == 1  # no "additional insured is ticked" note when no row can carry it

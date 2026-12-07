@@ -46,6 +46,7 @@
       <dd>
         {{ cert[code ~ "_insurer"] or "Insurer not shown" }} · {{ cert[code ~ "_policy"] or "no policy number" }}<br>
         {{ cert[code ~ "_effective"] or "?" }} to {{ cert[code ~ "_expires"] or "?" }}<br>
+        {% if cert[code ~ "_addl_insd"] %}Additional insured marked<br>{% endif %}
         {% for f, _ in limits %}{{ BOX_LABELS[code ~ "_" ~ f] }}: {{ "${:,}".format(cert[code ~ "_" ~ f]) if cert[code ~ "_" ~ f] else "—" }}{% if not loop.last %} · {% endif %}{% endfor %}
       </dd>
       {% endif %}

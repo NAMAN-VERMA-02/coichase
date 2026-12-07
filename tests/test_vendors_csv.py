@@ -16,10 +16,10 @@ def test_good_file():
     assert vendors == [
         {"name": "ABC Plumbing LLC", "email": "office@abc.com", "requirements": {
             "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": None,
-            "wc_el_each_accident": 0, "umb_each_occurrence": None}},
+            "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None}},
         {"name": "Sparks", "email": "jo@sparks.com", "requirements": {
             "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": 500_000,
-            "wc_el_each_accident": 1_000_000, "umb_each_occurrence": 5_000_000}},
+            "wc_el_each_accident": 1_000_000, "umb_each_occurrence": 5_000_000, "additional_insured": None}},
     ]
 
 
@@ -38,7 +38,15 @@ def test_quoted_amounts_and_yes():
     assert errors == []
     assert vendors[0]["requirements"] == {
         "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": 1_000_000,
-        "wc_el_each_accident": 0, "umb_each_occurrence": None}
+        "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None}
+
+
+def test_additional_insured_column():
+    vendors, errors = parse("name,email,additional_insured\nA,a@a.com,Yes\nB,b@b.com,\n")
+    assert errors == []
+    assert [v["requirements"]["additional_insured"] for v in vendors] == [True, None]
+    assert parse("name,email,additional_insured\nA,a@a.com,maybe\n")[1] == [
+        "Row 2: additional_insured: write yes, or leave it blank."]
 
 
 def test_excel_bom_and_header_case():

@@ -209,3 +209,17 @@ def test_vendor_admin_needs_the_password(client):
     for path in ("edit", "new-link", "delete"):
         assert client.post(f"/vendors/{vid}/{path}", auth=("owner", "wrong")).status_code == 401
     assert client.app_state.conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0] == 2
+
+
+def test_additional_insured_requirement_and_checkbox(client):
+    vid, token = vendor_id_of(client, "Sparks Electric"), token_of(client, "Sparks Electric")
+    client.post(f"/vendors/{vid}/edit", data={"name": "Sparks Electric", "email": "jo@example.com",
+                                              "gl_each_occurrence": "1M", "additional_insured": "yes"})
+    assert 'name="additional_insured" value="yes" checked' in client.get(f"/vendors/{vid}/edit").text
+    assert "“ADDL INSD” is marked" in client.get(f"/u/{token}/manual").text
+
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"insured_name": "Sparks Electric"}
+    assert "isn&#39;t ticked" in client.post(f"/u/{token}/save", data=form).text
+    done = client.post(f"/u/{token}/save", data=form | {"gl_addl_insd": "yes"})
+    assert "please send us a copy too" in done.text
+    assert "Additional insured marked" in client.get(f"/vendors/{vid}").text

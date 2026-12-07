@@ -65,13 +65,13 @@ Tests (no API key needed):
 **1. Vendors.** Upload a CSV or add vendors one at a time:
 
 ```
-name,email,gl_each_occurrence,gl_aggregate,auto,workers_comp,umbrella
-ABC Plumbing LLC,office@abcplumbing.com,1M,2M,1M,yes,
-Sparks Electric,jo@sparks.com,"$1,000,000","$2,000,000",500k,1M,5M
+name,email,gl_each_occurrence,gl_aggregate,auto,workers_comp,umbrella,additional_insured
+ABC Plumbing LLC,office@abcplumbing.com,1M,2M,1M,yes,,yes
+Sparks Electric,jo@sparks.com,"$1,000,000","$2,000,000",500k,1M,5M,
 ```
 
 Blank means "not required". Amounts can be `1000000`, `$1M` or `500k`. `workers_comp` is `yes` or an
-employer's-liability amount. If any row has a problem, nothing is imported and every problem is listed with
+employer's-liability amount. `additional_insured` is `yes` (the vendor must list you as additional insured) or blank. If any row has a problem, nothing is imported and every problem is listed with
 its row number (bad email, unknown column, an unquoted `$1,000,000` that spills into the next columns, and so on).
 
 **2. Links.** Each vendor gets a random 32-character link (`secrets.token_urlsafe`). Only someone with the link can
@@ -86,7 +86,7 @@ it's saved. The owner can do the same from a vendor's page.
 
 **4. Reading the certificate.** `app/extract.py` sends the file to Claude (`claude-sonnet-5-5`) with a JSON schema
 for the fields: insured name, and for each of general liability, auto, workers' comp and umbrella: insurer, policy
-number, start and end dates, and limits. Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
+number, start and end dates, limits, and whether the row's "ADDL INSD" box is marked. Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
 converted first. PDFs are sent as documents by default, so Claude sees the page itself. `COICHASE_PDF_MODE=text`
 sends pdfplumber's text instead (cheaper). The default is "document" because one of the public samples (s15) is a
 scan with a hidden OCR text layer that reads policy `7040309380` as `7U4U3U9380`: having text doesn't mean the
@@ -97,14 +97,24 @@ copied. Without an API key the app still works; vendors type the details in.
 
 | Status | When | Example reason |
 |---|---|---|
-| 🔴 Action needed | no certificate; required cover missing; limit below the requirement or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing | "Auto cover is $500k, you require $1M." |
+| 🔴 Action needed | no certificate; required cover missing; limit below the requirement (even with the umbrella) or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing; additional insured required but not marked | "Auto cover is $500k, you require $1M." |
 | 🟡 Expiring soon | expires in 1 to 30 days | "General liability cover expires in 21 days (Dec 28, 2026)." |
 | 🟢 Covered | everything required is in place for more than 30 days | "All required cover is in place until Mar 1, 2027." |
 
 Choices worth knowing:
 - **Expiry day counts as expired.** Policies usually end at 12:01 AM on the expiry date, so on that day the vendor is red, not yellow.
 - **Name matching** ignores case, punctuation and words like Inc, LLC, Co, Corp, The, and treats `&` as "and". "ABC Plumbing, Inc." matches "ABC Plumbing LLC". "ABC Roofing" does not.
-- Cover you don't require is ignored, even if it's expired.
+- **The umbrella can make up a short limit.** $1M general liability plus a $1M umbrella meets a $2M requirement, the way
+  contractors usually buy cover. Only the part of the umbrella above what you require of the umbrella itself counts,
+  only while it's in force, and only on top of a limit that is shown. When it's relied on, its dates are checked too,
+  and the reasons say so ("...the umbrella makes up the rest of $2M."). The certificate doesn't show which policies the
+  umbrella sits over, so this assumes it covers the ones it's used for; and its each-occurrence limit is also used
+  against the general liability aggregate.
+- **Additional insured.** When required, the "ADDL INSD" box must be marked on every required general liability, auto
+  and umbrella row (the workers' comp row has no such box). A marked box is still only a claim: the endorsement is what
+  actually grants it, and even a green result says to ask for a copy. Waiver of subrogation and primary/non-contributory
+  wording are not checked.
+- Cover you don't require is ignored, even if it's expired, unless the umbrella is relied on.
 - Vendors see the same reasons, worded "we require" instead of "you require".
 
 **6. Board.** One card per vendor, red first, then yellow, then green. The headline gives the answer first
@@ -162,19 +172,20 @@ Not done yet: no multi-user accounts; reminder emails are not sent for you, and 
 
 ## Tests
 
-`pytest` runs 74 tests in under a minute, with no network or API key:
+`pytest` runs 88 tests in under a minute, with no network or API key:
 
-- `tests/test_checks.py`: expiry edges (expired yesterday, expires today, tomorrow, in 30 days, in 31 days), limits below / equal / above, aggregate checked separately, limit not shown, missing coverage, workers' comp required with no amount, not-yet-started policy, name match and mismatch, reason wording.
+- `tests/test_checks.py`: expiry edges (expired yesterday, expires today, tomorrow, in 30 days, in 31 days), limits below / equal / above, aggregate checked separately, limit not shown, missing coverage, workers' comp required with no amount, umbrella making up a short limit (and not when too small, expired, not started, needed for itself, or the limit isn't shown), additional insured required, not-yet-started policy, name match and mismatch, reason wording.
 - `tests/test_vendors_csv.py`: good files, Excel BOM, Latin-1, quoted amounts, unknown or missing columns, bad emails, bad or suspiciously small amounts, duplicates, unquoted `$1,000,000`, empty files.
 - `tests/test_extract.py`: the request sent to Claude (model, schema, fallback setting, image resizing, both PDF modes) using a stub client; refusals; HEIC conversion; cleaning of the model's output.
-- `tests/test_app.py`: the whole flow through the web app with a fake reader: import, upload, review, save, check, bad links, wrong file types, files over 10 MB, a forged file name, reminders, owner password (wrong and unset), cross-site posts, security headers, oversized requests, the daily upload cap.
+- `tests/test_app.py`: the whole flow through the web app with a fake reader: import, upload, review, save, check, editing a vendor, a new link, deleting, the additional-insured checkbox, bad links, wrong file types, files over 10 MB, a forged file name, reminders, owner password (wrong and unset), cross-site posts, security headers, oversized requests, the daily upload cap.
 
 ## Accuracy eval
 
 `eval/` holds hand-checked labels for **11 public sample ACORD 25 certificates** published by US cities,
 universities, agencies and insurance brokers (source URLs in `eval/labels.json`). I labelled each one by reading
 the page image, including zoomed crops where text was small. That is 11 × 22 = 242 fields, 103 of which have a
-value; the other 139 are blank or hold a placeholder, which tests whether the reader invents values.
+value; the other 139 are blank or hold a placeholder, which tests whether the reader invents values. The
+three "ADDL INSD" boxes are not labelled yet, so the eval doesn't score them.
 
 ```powershell
 .venv\Scripts\python eval\download_samples.py

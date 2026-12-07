@@ -18,10 +18,12 @@ from pathlib import Path
 import pdfplumber
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.checks import CERT_FIELDS, LIMIT_FIELDS, normalize_name  # noqa: E402
+from app.checks import ADDL_FIELDS, CERT_FIELDS, LIMIT_FIELDS, normalize_name  # noqa: E402
 from app.extract import ClaudeExtractor  # noqa: E402
 
 HERE = Path(__file__).parent
+# shortcut: the ADDL INSD boxes aren't hand-labelled yet, so they aren't scored. Label them to score them.
+CERT_FIELDS = [f for f in CERT_FIELDS if f not in ADDL_FIELDS]
 
 
 def same(field, expected, got):

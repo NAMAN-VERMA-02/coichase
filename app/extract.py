@@ -8,7 +8,7 @@ from datetime import date
 import pdfplumber
 from PIL import Image, ImageOps
 
-from .checks import CERT_FIELDS, LIMIT_FIELDS
+from .checks import ADDL_FIELDS, CERT_FIELDS, LIMIT_FIELDS
 
 MODEL = "claude-sonnet-5-5"
 MAX_BYTES = 10 * 1024 * 1024
@@ -24,6 +24,7 @@ Copy the values printed on it into the JSON fields.
 - wc = workers compensation and employers' liability (limit: E.L. each accident)
 - insurer: the insurer named for that row's INSR LTR letter.
 - insured_name: the insured business name only, without address.
+- addl_insd: true only if that row's ADDL INSD box is marked (Y or X).
 - Dates as YYYY-MM-DD (two-digit years are 20xx). Limits in whole dollars (1,000,000 -> 1000000).
 - Use "" for text and 0 for limits when the box is blank, unreadable, or holds a placeholder or
   instruction instead of a real value (for example "Policy Number", "Enter Effective Date", "TBD",
@@ -31,7 +32,8 @@ Copy the values printed on it into the JSON fields.
 
 
 def output_schema():
-    props = {f: {"type": "integer" if f in LIMIT_FIELDS else "string"} for f in CERT_FIELDS}
+    kinds = {f: "integer" for f in LIMIT_FIELDS} | {f: "boolean" for f in ADDL_FIELDS}
+    props = {f: {"type": kinds.get(f, "string")} for f in CERT_FIELDS}
     return {"type": "object", "properties": props, "required": CERT_FIELDS, "additionalProperties": False}
 
 
@@ -57,7 +59,9 @@ def clean(raw):
     out = {}
     for field in CERT_FIELDS:
         value = raw.get(field)
-        if field in LIMIT_FIELDS:
+        if field in ADDL_FIELDS:
+            out[field] = value is True
+        elif field in LIMIT_FIELDS:
             out[field] = value if isinstance(value, int) and value > 0 else None
         elif field.endswith(("_effective", "_expires")):
             try:

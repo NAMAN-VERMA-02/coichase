@@ -11,3 +11,5 @@
   </div>
   {% endfor %}
 </div>
+<label class="check"><input type="checkbox" name="additional_insured" value="yes" {% if (form.additional_insured or '')|lower in ('yes', 'y', 'required') %}checked{% endif %}>
+  They must list you as additional insured</label>

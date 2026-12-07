@@ -17,6 +17,10 @@
       <input id="{{ key }}" name="{{ key }}" inputmode="numeric" value="{{ limit_value(cert[key]) }}" placeholder="e.g. 1,000,000"></div>
     {% endfor %}
   </div>
+  {% if code ~ "_addl_insd" in ADDL_FIELDS %}
+  <label class="check"><input type="checkbox" name="{{ code }}_addl_insd" value="yes" {% if cert[code ~ '_addl_insd'] %}checked{% endif %}>
+    “ADDL INSD” is marked on this row</label>
+  {% endif %}
 {% endmacro %}
 
 {% block body %}

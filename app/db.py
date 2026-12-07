@@ -29,6 +29,10 @@ def connect(path):
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    have = {row["name"] for row in conn.execute("PRAGMA table_info(vendors)")}
+    for f in REQ_FIELDS:  # databases made before a requirement existed
+        if f"req_{f}" not in have:
+            conn.execute(f"ALTER TABLE vendors ADD COLUMN req_{f} INTEGER")
     return conn
 
 

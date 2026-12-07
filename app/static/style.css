@@ -155,3 +155,6 @@ details[open] summary { margin-bottom: 12px; }
   .facts dd { margin-bottom: 10px; }
   .row .button { width: 100%; }
 }
+
+.check { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 500; }
+.check input { width: 24px; height: 24px; margin: 0; flex: none; }

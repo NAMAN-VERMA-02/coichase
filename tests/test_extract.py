@@ -83,3 +83,8 @@ def test_heic_is_converted_to_jpeg():
 def test_clean_rejects_negative_and_non_int_limits():
     assert clean({"gl_aggregate": -5, "auto_combined_single": "1000000"})["gl_aggregate"] is None
     assert clean({"auto_combined_single": "1000000"})["auto_combined_single"] is None
+
+
+def test_clean_additional_insured_is_strictly_boolean():
+    out = clean({"gl_addl_insd": True, "auto_addl_insd": "Y"})
+    assert (out["gl_addl_insd"], out["auto_addl_insd"], out["umb_addl_insd"]) == (True, False, False)
