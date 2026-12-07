@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ vendor.name }} · coichase{% endblock %}
+{% block body %}
+<a class="back" href="/">← All vendors</a>
+<h1>{{ vendor.name }}</h1>
+
+<section class="result {{ status }}">
+  <span class="badge {{ status }}">{{ STATUS_WORDS[status] }}</span>
+  <ul class="reasons">{% for level, text in reasons %}<li>{{ text }}</li>{% endfor %}</ul>
+</section>
+
+{% if new_link %}
+<p class="notice" role="status">New link made. The old one no longer works, so send this one to {{ vendor.email }}.</p>
+{% endif %}
+
+<section class="panel">
+  <h2>Their upload link</h2>
+  <p class="hint">Send this to {{ vendor.email }}. Anyone with the link can upload a certificate for {{ vendor.name }}.</p>
+  <div class="copy">
+    <input id="link" value="{{ link }}" readonly aria-label="Upload link">
+    <button id="copy" class="button quiet small" type="button">Copy</button>
+  </div>
+  <div class="row">
+    <a class="button" href="/u/{{ vendor.token }}?owner=1">Upload their certificate</a>
+    <a class="button quiet" href="/u/{{ vendor.token }}/manual?owner=1">Enter manually</a>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>What you require</h2>
+  {% set lines = describe(vendor) %}
+  {% if lines %}<ul>{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>{% else %}<p>Nothing.</p>{% endif %}
+  <a class="button quiet small" href="/vendors/{{ vendor.id }}/edit">Edit name, email or cover</a>
+</section>
+
+{% if cert %}
+<section class="panel">
+  <h2>Certificate on file</h2>
+  <p class="hint">Saved {{ cert_row.created_at[:10] }} ({{ "from a file" if cert_row.file_name else "typed in" }}).
+    {% if cert_row.file_name %}<a href="/vendors/{{ vendor.id }}/file">View the file</a>{% endif %}</p>
+  <dl class="facts">
+    <dt>Insured</dt><dd>{{ cert.insured_name or "—" }}</dd>
+    {% for code, (cover, limits) in COVERAGES.items() %}
+      {% if cert[code ~ "_policy"] or cert[code ~ "_expires"] or cert[code ~ "_insurer"] %}
+      <dt>{{ cover }}</dt>
+      <dd>
+        {{ cert[code ~ "_insurer"] or "Insurer not shown" }} · {{ cert[code ~ "_policy"] or "no policy number" }}<br>
+        {{ cert[code ~ "_effective"] or "?" }} to {{ cert[code ~ "_expires"] or "?" }}<br>
+        {% for f, _ in limits %}{{ BOX_LABELS[code ~ "_" ~ f] }}: {{ "${:,}".format(cert[code ~ "_" ~ f]) if cert[code ~ "_" ~ f] else "—" }}{% if not loop.last %} · {% endif %}{% endfor %}
+      </dd>
+      {% endif %}
+    {% endfor %}
+  </dl>
+</section>
+{% endif %}
+
+<details>
+  <summary>Make a new link</summary>
+  <p>Do this if the link reached the wrong person. The old link stops working straight away.</p>
+  <form method="post" action="/vendors/{{ vendor.id }}/new-link">
+    <button class="button quiet" type="submit">Make a new link</button>
+  </form>
+</details>
+
+<details>
+  <summary>Delete this vendor</summary>
+  <p>This removes {{ vendor.name }}, their certificates and uploaded files. It can't be undone.</p>
+  <form method="post" action="/vendors/{{ vendor.id }}/delete">
+    <button class="button danger" type="submit">Delete {{ vendor.name }}</button>
+  </form>
+</details>
+{% endblock %}

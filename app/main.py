@@ -1,0 +1,304 @@
+import logging
+import os
+import re
+import secrets
+from datetime import date
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import db
+from .checks import COVERAGES, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
+from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind
+from .reminders import settings as reminder_settings
+from .reminders import write_reminders
+from .vendors import COLUMNS, parse_amount, parse_vendor, parse_vendors_csv
+
+HERE = Path(__file__).parent
+TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
+EXTENSIONS = {"pdf": "pdf", "jpeg": "jpg", "png": "png", "heic": "heic"}
+STATUS_ORDER = {RED: 0, YELLOW: 1, GREEN: 2}
+STATUS_WORDS = {RED: "Action needed", YELLOW: "Expiring soon", GREEN: "Covered"}
+MAX_UPLOADS_PER_DAY = 20  # per vendor; each upload is a paid Claude call
+basic = HTTPBasic(auto_error=False)
+log = logging.getLogger("coichase")
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    # Vendor links carry their token in the URL, so never send it to other sites. Not "no-referrer":
+    # that makes browsers send "Origin: null" on our own forms, which the cross-site check refuses.
+    "Referrer-Policy": "same-origin",
+}
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+       "frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+# The words printed next to each limit box on an ACORD 25, so vendors can find them.
+BOX_LABELS = {
+    "gl_each_occurrence": "Each occurrence", "gl_aggregate": "General aggregate",
+    "auto_combined_single": "Combined single limit", "wc_el_each_accident": "E.L. each accident",
+    "umb_each_occurrence": "Each occurrence",
+}
+REQUIREMENT_WORDS = {
+    "gl_each_occurrence": "each occurrence", "gl_aggregate": "aggregate",
+    "auto_combined_single": "combined single limit", "wc_el_each_accident": "employer's liability",
+    "umb_each_occurrence": "each occurrence",
+}
+
+
+def describe_requirements(reqs):
+    """['General liability: $1M each occurrence, $2M general aggregate', "Workers' comp", ...]"""
+    lines = []
+    for code, (cover, limits) in COVERAGES.items():
+        fields = [f"{code}_{f}" for f, _ in limits if reqs.get(f"{code}_{f}") is not None]
+        if not fields:
+            continue
+        amounts = [f"{money(reqs[f])} {REQUIREMENT_WORDS[f]}" for f in fields if reqs[f]]
+        lines.append(f"{cover}: {', '.join(amounts)}" if amounts else cover)
+    return lines
+
+
+def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.today):
+    db_path = db_path or os.environ.get("COICHASE_DB", "data/coichase.db")
+    uploads = Path(uploads_dir or os.environ.get("COICHASE_UPLOADS", "data/uploads"))
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    uploads.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(db_path)
+    reader = default_extractor() if extractor == "default" else extractor
+
+    app = FastAPI(title="coichase", docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.globals.update(COVERAGES=COVERAGES, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
+                                 describe=lambda vendor: describe_requirements(db.requirements(vendor)))
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        if request.method == "POST":
+            length = request.headers.get("content-length")
+            if not length or not length.isdigit():
+                return PlainTextResponse("Length required.", status_code=411)
+            if int(length) > MAX_BYTES + 100_000:
+                return PlainTextResponse("That file is over 10 MB.", status_code=413)
+            # Block other sites from submitting forms with the owner's saved password.
+            origin = request.headers.get("origin")
+            if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+                return PlainTextResponse("Cross-site request refused.", status_code=403)
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Content-Security-Policy"] = CSP
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def page(request, name, status_code=200, **context):
+        return templates.TemplateResponse(request, name, context, status_code=status_code)
+
+    def owner_only(credentials: HTTPBasicCredentials = Depends(basic)):
+        """Owner pages always need COICHASE_OWNER_PASSWORD; with none set they stay closed."""
+        password = os.environ.get("COICHASE_OWNER_PASSWORD")
+        if not password:
+            raise HTTPException(503, "Set the COICHASE_OWNER_PASSWORD environment variable and restart.")
+        if not (credentials and secrets.compare_digest(credentials.password.encode(), password.encode())):
+            raise HTTPException(401, headers={"WWW-Authenticate": 'Basic realm="coichase"'})
+
+    def vendor_for(token):
+        vendor = db.vendor_by_token(conn, token) if TOKEN_SHAPE.match(token) else None
+        if not vendor:
+            raise HTTPException(404)
+        return vendor
+
+    def status_of(vendor, audience="owner"):
+        cert, row = db.latest_certificate(conn, vendor["id"])
+        status, reasons = check(vendor["name"], db.requirements(vendor), cert, today(), audience)
+        return {"vendor": vendor, "cert": cert, "cert_row": row, "status": status, "reasons": reasons}
+
+    def required_codes(vendor):
+        reqs = db.requirements(vendor)
+        return [code for code, (_, limits) in COVERAGES.items()
+                if any(reqs.get(f"{code}_{f}") is not None for f, _ in limits)]
+
+    def cert_form(request, vendor, cert, *, owner, file_name=None, note=None, errors=None):
+        return page(request, "cert_form.html", status_code=400 if errors else 200, vendor=vendor,
+                    cert=cert or {}, required=required_codes(vendor), owner=owner,
+                    file_name=file_name, note=note, errors=errors or [])
+
+    @app.exception_handler(404)
+    async def not_found(request, exc):
+        return page(request, "message.html", status_code=404, title="Link not found",
+                    text="This link doesn't work. Please check it, or ask for a new one.")
+
+    # ---------- owner ----------
+
+    @app.get("/", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def board(request: Request):
+        cards = [status_of(v) for v in db.all_vendors(conn)]
+        cards.sort(key=lambda c: (STATUS_ORDER[c["status"]], c["vendor"]["name"].lower()))
+        counts = {s: sum(c["status"] == s for c in cards) for s in STATUS_ORDER}
+        return page(request, "board.html", cards=cards, counts=counts, sent=request.query_params.get("sent"))
+
+    @app.get("/vendors/new", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def new_vendors(request: Request):
+        return page(request, "vendor_new.html", errors=[], form={})
+
+    @app.post("/vendors/import", dependencies=[Depends(owner_only)])
+    def import_vendors(request: Request, file: UploadFile = File(...)):
+        raw = file.file.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            vendors, errors = [], ["That file is too big. A vendor list should be well under 10 MB."]
+        else:
+            vendors, errors = parse_vendors_csv(raw)
+        if errors:
+            return page(request, "vendor_new.html", status_code=400, errors=errors, form={})
+        for v in vendors:
+            db.add_vendor(conn, v["name"], v["email"], v["requirements"])
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/vendors/add", dependencies=[Depends(owner_only)])
+    async def add_vendor(request: Request):
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        vendor, errors = parse_vendor(form)
+        if errors:
+            return page(request, "vendor_new.html", status_code=400, errors=errors, form=form)
+        vendor_id = db.add_vendor(conn, vendor["name"], vendor["email"], vendor["requirements"])
+        return RedirectResponse(f"/vendors/{vendor_id}", status_code=303)
+
+    @app.get("/vendors/{vendor_id}", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def vendor_detail(request: Request, vendor_id: int):
+        vendor = vendor_or_404(vendor_id)
+        link =f"{reminder_settings()['base_url'].rstrip('/')}/u/{vendor['token']}"
+        return page(request, "vendor_detail.html", link=link, reqs=db.requirements(vendor),
+                    new_link=request.query_params.get("new_link"), **status_of(vendor))
+
+    def vendor_or_404(vendor_id):
+        vendor = db.vendor_by_id(conn, vendor_id)
+        if not vendor:
+            raise HTTPException(404)
+        return vendor
+
+    @app.get("/vendors/{vendor_id}/edit", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def edit_vendor_form(request: Request, vendor_id: int):
+        vendor = vendor_or_404(vendor_id)
+        reqs = db.requirements(vendor)
+        form = {"name": vendor["name"], "email": vendor["email"]}
+        for column, field in COLUMNS.items():
+            value = reqs[field]
+            form[column] = "" if value is None else "yes" if value == 0 else f"{value:,}"
+        return page(request, "vendor_edit.html", vendor=vendor, form=form, errors=[])
+
+    @app.post("/vendors/{vendor_id}/edit", dependencies=[Depends(owner_only)])
+    async def edit_vendor(request: Request, vendor_id: int):
+        vendor = vendor_or_404(vendor_id)
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        parsed, errors = parse_vendor(form)
+        if errors:
+            return page(request, "vendor_edit.html", status_code=400, vendor=vendor, form=form, errors=errors)
+        db.update_vendor(conn, vendor_id, parsed["name"], parsed["email"], parsed["requirements"])
+        return RedirectResponse(f"/vendors/{vendor_id}", status_code=303)
+
+    @app.post("/vendors/{vendor_id}/new-link", dependencies=[Depends(owner_only)])
+    def reset_link(vendor_id: int):
+        vendor_or_404(vendor_id)
+        db.new_token(conn, vendor_id)
+        return RedirectResponse(f"/vendors/{vendor_id}?new_link=1", status_code=303)
+
+    @app.post("/vendors/{vendor_id}/delete", dependencies=[Depends(owner_only)])
+    def delete_vendor(vendor_id: int):
+        vendor_or_404(vendor_id)
+        db.delete_vendor(conn, vendor_id)
+        for path in uploads.glob(f"{vendor_id}-*"):
+            path.unlink(missing_ok=True)
+        return RedirectResponse("/", status_code=303)
+
+    @app.get("/vendors/{vendor_id}/file", dependencies=[Depends(owner_only)])
+    def certificate_file(vendor_id: int):
+        _, row = db.latest_certificate(conn, vendor_id)
+        if not row or not row["file_name"]:
+            raise HTTPException(404)
+        return FileResponse(uploads / row["file_name"])
+
+    @app.post("/reminders", dependencies=[Depends(owner_only)])
+    def send_reminders():
+        s = reminder_settings()
+        written = write_reminders(conn, s["outbox"], today(), s["base_url"], s["from_addr"])
+        return RedirectResponse(f"/?sent={len(written)}", status_code=303)
+
+    # ---------- vendor link ----------
+
+    @app.get("/u/{token}", response_class=HTMLResponse)
+    def vendor_home(request: Request, token: str, owner: bool = False):
+        vendor = vendor_for(token)
+        return page(request, "upload.html", vendor=vendor, required=required_codes(vendor),
+                    owner=owner, can_read=reader is not None, error=None)
+
+    @app.get("/u/{token}/manual", response_class=HTMLResponse)
+    def manual(request: Request, token: str, owner: bool = False):
+        return cert_form(request, vendor_for(token), None, owner=owner)
+
+    @app.post("/u/{token}/upload", response_class=HTMLResponse)
+    def upload(request: Request, token: str, file: UploadFile = File(...), owner_flag: str = Form("", alias="owner")):
+        vendor = vendor_for(token)
+        owner = owner_flag == "1"
+
+        def again(error):
+            return page(request, "upload.html", status_code=400, vendor=vendor, required=required_codes(vendor),
+                        owner=owner, can_read=reader is not None, error=error)
+
+        data = file.file.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return again("That file is over 10 MB. Please try a smaller photo or PDF.")
+        kind = detect_kind(data)
+        if not kind:
+            return again("Please upload a photo (JPG, PNG, HEIC) or a PDF.")
+        uploaded_today = [p for p in uploads.glob(f"{vendor['id']}-*")
+                          if date.fromtimestamp(p.stat().st_mtime) == today()]
+        if len(uploaded_today) >= MAX_UPLOADS_PER_DAY:
+            return again("That's a lot of uploads for one day. Please use “Enter manually”, or try again tomorrow.")
+        file_name = f"{vendor['id']}-{secrets.token_hex(8)}.{EXTENSIONS[kind]}"
+        (uploads / file_name).write_bytes(data)
+
+        if reader is None:
+            note = "Automatic reading is switched off, so please type the details from your certificate."
+            return cert_form(request, vendor, None, owner=owner, file_name=file_name, note=note)
+        try:
+            fields = reader.extract(data, kind)
+        except ExtractionError as e:
+            log.warning("could not read %s for vendor %s: %s", file_name, vendor["id"], e)
+            return cert_form(request, vendor, None, owner=owner, file_name=file_name,
+                             note=f"We couldn't read that file: {e} Please type the details below.")
+        except Exception:
+            log.exception("reading %s for vendor %s failed", file_name, vendor["id"])
+            return cert_form(request, vendor, None, owner=owner, file_name=file_name,
+                             note="We couldn't read that file just now. Please type the details below.")
+        note = "We read these details from your file. Please check them and fix anything that's wrong."
+        return cert_form(request, vendor, fields, owner=owner, file_name=file_name, note=note)
+
+    @app.post("/u/{token}/save", response_class=HTMLResponse)
+    async def save(request: Request, token: str):
+        vendor = vendor_for(token)
+        form = await request.form()
+        owner = form.get("owner") == "1"
+        file_name = form.get("file_name") or None
+        if file_name and not (re.fullmatch(rf"{vendor['id']}-[0-9a-f]{{16}}\.(pdf|jpg|png|heic)", file_name)
+                              and (uploads / file_name).exists()):
+            file_name = None
+
+        cert, errors = {}, []
+        for field in ["insured_name"] + [f"{c}_{p}" for c in COVERAGES for p in ("insurer", "policy", "effective", "expires")]:
+            cert[field] = (form.get(field) or "").strip() or None
+        for field in LIMIT_FIELDS:
+            try:
+                cert[field] = parse_amount(form.get(field) or "")
+            except ValueError as e:
+                cert[field] = form.get(field)
+                errors.append(str(e))
+        if errors:
+            return cert_form(request, vendor, cert, owner=owner, file_name=file_name, errors=errors)
+
+        db.save_certificate(conn, vendor["id"], cert, "upload" if file_name else "manual", file_name)
+        return page(request, "done.html", owner=owner, **status_of(vendor, audience="owner" if owner else "vendor"))
+
+    app.state.conn = conn
+    return app

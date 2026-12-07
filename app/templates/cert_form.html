@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Certificate details · {{ vendor.name }}{% endblock %}
+{% macro limit_value(v) %}{{ "{:,}".format(v) if v is integer else (v or "") }}{% endmacro %}
+{% macro coverage(code) %}
+  {% set cover, limits = COVERAGES[code] %}
+  <div class="grid">
+    <div><label for="{{ code }}_insurer">Insurer</label>
+      <input id="{{ code }}_insurer" name="{{ code }}_insurer" value="{{ cert[code ~ '_insurer'] or '' }}"></div>
+    <div><label for="{{ code }}_policy">Policy number</label>
+      <input id="{{ code }}_policy" name="{{ code }}_policy" value="{{ cert[code ~ '_policy'] or '' }}"></div>
+    <div><label for="{{ code }}_effective">Starts (policy eff)</label>
+      <input id="{{ code }}_effective" name="{{ code }}_effective" type="date" value="{{ cert[code ~ '_effective'] or '' }}"></div>
+    <div><label for="{{ code }}_expires">Ends (policy exp)</label>
+      <input id="{{ code }}_expires" name="{{ code }}_expires" type="date" value="{{ cert[code ~ '_expires'] or '' }}"></div>
+    {% for f, _ in limits %}{% set key = code ~ "_" ~ f %}
+    <div><label for="{{ key }}">{{ BOX_LABELS[key] }} ($)</label>
+      <input id="{{ key }}" name="{{ key }}" inputmode="numeric" value="{{ limit_value(cert[key]) }}" placeholder="e.g. 1,000,000"></div>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{% block body %}
+<a class="back" href="/u/{{ vendor.token }}{{ '?owner=1' if owner else '' }}">← Back</a>
+<h1>{% if file_name and cert %}Check the details{% else %}Enter the certificate details{% endif %}</h1>
+{% if note %}<p class="notice" role="status">{{ note }}</p>{% endif %}
+{% if errors %}
+<div class="alert" role="alert"><p><strong>Please fix:</strong></p><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<form method="post" action="/u/{{ vendor.token }}/save" class="stack">
+  <input type="hidden" name="owner" value="{{ '1' if owner else '' }}">
+  <input type="hidden" name="file_name" value="{{ file_name or '' }}">
+
+  <label for="insured_name">Insured (the business name on the certificate)</label>
+  <input id="insured_name" name="insured_name" value="{{ cert.insured_name or '' }}" autocomplete="organization">
+
+  {% for code in required %}
+  <fieldset>
+    <legend>{{ COVERAGES[code][0] }} <span class="hint">required</span></legend>
+    {{ coverage(code) }}
+  </fieldset>
+  {% endfor %}
+
+  {% for code in COVERAGES if code not in required %}
+  <details {% if cert[code ~ '_policy'] or cert[code ~ '_expires'] %}open{% endif %}>
+    <summary>{{ COVERAGES[code][0] }} <span class="hint">optional</span></summary>
+    {{ coverage(code) }}
+  </details>
+  {% endfor %}
+
+  <button class="button big" type="submit">Save certificate</button>
+</form>
+{% endblock %}

@@ -1,0 +1,96 @@
+import json
+import secrets
+import sqlite3
+from datetime import datetime
+
+from .vendors import REQ_FIELDS
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS vendors (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    {", ".join(f"req_{f} INTEGER" for f in REQ_FIELDS)},
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS certificates (
+    id INTEGER PRIMARY KEY,
+    vendor_id INTEGER NOT NULL REFERENCES vendors(id),
+    data TEXT NOT NULL,
+    source TEXT NOT NULL,
+    file_name TEXT,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+def connect(path):
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def now():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def add_vendor(conn, name, email, requirements):
+    cols = ", ".join(f"req_{f}" for f in REQ_FIELDS)
+    marks = ", ".join("?" for _ in REQ_FIELDS)
+    with conn:
+        cur = conn.execute(
+            f"INSERT INTO vendors (name, email, token, {cols}, created_at) VALUES (?, ?, ?, {marks}, ?)",
+            [name, email, secrets.token_urlsafe(24)] + [requirements.get(f) for f in REQ_FIELDS] + [now()],
+        )
+    return cur.lastrowid
+
+
+def requirements(vendor_row):
+    return {f: vendor_row[f"req_{f}"] for f in REQ_FIELDS}
+
+
+def all_vendors(conn):
+    return conn.execute("SELECT * FROM vendors ORDER BY name COLLATE NOCASE").fetchall()
+
+
+def vendor_by_id(conn, vendor_id):
+    return conn.execute("SELECT * FROM vendors WHERE id = ?", (vendor_id,)).fetchone()
+
+
+def vendor_by_token(conn, token):
+    return conn.execute("SELECT * FROM vendors WHERE token = ?", (token,)).fetchone()
+
+
+def save_certificate(conn, vendor_id, data, source, file_name=None):
+    with conn:
+        conn.execute(
+            "INSERT INTO certificates (vendor_id, data, source, file_name, created_at) VALUES (?, ?, ?, ?, ?)",
+            (vendor_id, json.dumps(data), source, file_name, now()),
+        )
+
+
+def latest_certificate(conn, vendor_id):
+    row = conn.execute(
+        "SELECT * FROM certificates WHERE vendor_id = ? ORDER BY id DESC LIMIT 1", (vendor_id,)
+    ).fetchone()
+    return (json.loads(row["data"]), row) if row else (None, None)
+
+
+def update_vendor(conn, vendor_id, name, email, requirements):
+    sets = ", ".join(f"req_{f} = ?" for f in REQ_FIELDS)
+    with conn:
+        conn.execute(f"UPDATE vendors SET name = ?, email = ?, {sets} WHERE id = ?",
+                     [name, email] + [requirements.get(f) for f in REQ_FIELDS] + [vendor_id])
+
+
+def new_token(conn, vendor_id):
+    with conn:
+        conn.execute("UPDATE vendors SET token = ? WHERE id = ?", (secrets.token_urlsafe(24), vendor_id))
+
+
+def delete_vendor(conn, vendor_id):
+    with conn:
+        conn.execute("DELETE FROM certificates WHERE vendor_id = ?", (vendor_id,))
+        conn.execute("DELETE FROM vendors WHERE id = ?", (vendor_id,))

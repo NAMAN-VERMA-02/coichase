@@ -1,0 +1,211 @@
+"""End-to-end through the web app with the offline extractor (no API key needed)."""
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.extract import FakeExtractor, detect_kind
+from app.main import create_app
+
+TODAY = date(2026, 12, 7)
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 100
+READ_FIELDS = {
+    "insured_name": "ABC Plumbing, Inc.",
+    "gl_insurer": "Valley Forge", "gl_policy": "GL1", "gl_effective": "2026-01-01", "gl_expires": "2027-06-01",
+    "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000,
+    "auto_insurer": "Valley Forge", "auto_policy": "CA1", "auto_effective": "2026-01-01", "auto_expires": "2027-06-01",
+    "auto_combined_single": 500_000,
+}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("COICHASE_OWNER_PASSWORD", "s3cret")
+    monkeypatch.setenv("COICHASE_OUTBOX", str(tmp_path / "outbox"))
+    app = create_app(tmp_path / "test.db", tmp_path / "uploads", FakeExtractor(READ_FIELDS), today=lambda: TODAY)
+    c = TestClient(app)
+    c.auth = ("owner", "s3cret")
+    c.post("/vendors/import", files={"file": ("v.csv", b"name,email,gl_each_occurrence,gl_aggregate,auto\n"
+                                                  b"ABC Plumbing LLC,abc@example.com,1M,2M,1M\n"
+                                                  b"Sparks Electric,jo@example.com,1M,,\n")})
+    c.app_state = app.state
+    return c
+
+
+def token_of(client, name):
+    return client.app_state.conn.execute("SELECT token FROM vendors WHERE name = ?", (name,)).fetchone()[0]
+
+
+def test_board_shows_red_first_with_reason(client):
+    html = client.get("/").text
+    assert "2 vendors need attention." in html
+    assert html.count("No certificate on file yet.") == 2
+
+
+def test_upload_lands_in_review_form_then_saves_and_checks(client):
+    token = token_of(client, "ABC Plumbing LLC")
+    review = client.post(f"/u/{token}/upload", files={"file": ("cert.png", PNG, "image/png")})
+    assert review.status_code == 200
+    assert "Check the details" in review.text
+    assert 'value="500,000"' in review.text
+
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"file_name": file_name, "auto_combined_single": "500,000"}
+    done = client.post(f"/u/{token}/save", data=form)
+    assert done.status_code == 200
+    assert "Auto cover is $500k, we require $1M." in done.text
+
+    form["auto_combined_single"] = "1M"
+    client.post(f"/u/{token}/save", data=form)
+    assert "All required cover is in place until Jun 1, 2027." in client.get("/").text
+
+
+def test_manual_entry_with_bad_amount_shows_error(client):
+    token = token_of(client, "Sparks Electric")
+    assert "Enter the certificate details" in client.get(f"/u/{token}/manual").text
+    r = client.post(f"/u/{token}/save", data={"insured_name": "Sparks Electric", "gl_each_occurrence": "lots"})
+    assert r.status_code == 400
+    assert "an amount (try 1000000, $1M or 500k)" in r.text
+
+
+def test_bad_token_and_bad_file_type(client):
+    assert client.get("/u/not-a-real-token-abcdefghijklmnop").status_code == 404
+    assert client.get("/u/x").status_code == 404
+    token = token_of(client, "Sparks Electric")
+    r = client.post(f"/u/{token}/upload", files={"file": ("evil.pdf", b"MZ\x90\x00 not a pdf", "application/pdf")})
+    assert r.status_code == 400
+    assert "Please upload a photo" in r.text
+
+
+def test_upload_too_big(client):
+    token = token_of(client, "Sparks Electric")
+    big = b"%PDF-" + b"0" * (10 * 1024 * 1024)
+    r = client.post(f"/u/{token}/upload", files={"file": ("big.pdf", big, "application/pdf")})
+    assert r.status_code == 400
+    assert "over 10 MB" in r.text
+
+
+def test_save_ignores_file_name_of_another_vendor(client):
+    token = token_of(client, "Sparks Electric")
+    client.post(f"/u/{token}/save", data={"insured_name": "Sparks Electric", "file_name": "../../etc/passwd"})
+    row = client.app_state.conn.execute("SELECT file_name, source FROM certificates").fetchone()
+    assert tuple(row) == (None, "manual")
+
+
+def test_csv_errors_are_shown_and_nothing_added(client):
+    r = client.post("/vendors/import", files={"file": ("v.csv", b"name,email\nNew,not-an-email\n")})
+    assert r.status_code == 400
+    assert "Row 2" in r.text
+    assert client.app_state.conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0] == 2
+
+
+def test_add_one_vendor(client):
+    r = client.post("/vendors/add", data={"name": "Roof Co", "email": "r@example.com", "auto": "1M", "workers_comp": "yes"})
+    assert r.status_code == 200 and "Roof Co" in r.text
+    assert "Workers&#39; comp" in r.text or "Workers' comp" in r.text
+
+
+def test_reminders_write_eml_files_only_for_non_green(client, tmp_path):
+    r = client.post("/reminders")
+    assert "Wrote 2 reminder emails" in r.text
+    files = sorted((tmp_path / "outbox").glob("*.eml"))
+    assert [f.name for f in files] == ["2026-12-07_vendor1.eml", "2026-12-07_vendor2.eml"]
+    body = files[0].read_text()
+    assert "To: abc@example.com" in body and "/u/" in body
+
+
+def test_owner_pages_need_the_password(client, monkeypatch):
+    assert client.get("/", auth=("owner", "wrong")).status_code == 401
+    assert client.post("/reminders", auth=("owner", "wrong")).status_code == 401
+    assert client.get("/vendors/1/file", auth=("owner", "wrong")).status_code == 401
+    assert client.get("/").status_code == 200
+    vendor_page = f"/u/{token_of(client, 'Sparks Electric')}"
+    monkeypatch.delenv("COICHASE_OWNER_PASSWORD")
+    assert client.get("/").status_code == 503  # no password set: closed, not open
+    assert client.get(vendor_page).status_code == 200
+
+
+def test_cross_site_post_is_refused(client):
+    assert client.post("/reminders", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/reminders", headers={"Origin": "null"}).status_code == 403
+    assert client.post("/reminders", headers={"Origin": "http://testserver"}).status_code == 200
+
+
+def test_security_headers(client):
+    page = client.get(f"/u/{token_of(client, 'Sparks Electric')}")
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+    assert page.headers["referrer-policy"] == "same-origin"
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["cache-control"] == "no-store"
+    assert "<script>" not in page.text and "onclick" not in client.get("/vendors/1").text
+
+
+def test_oversized_body_refused_before_reading(client):
+    token = token_of(client, "Sparks Electric")
+    r = client.post(f"/u/{token}/upload", content=b"x", headers={"Content-Length": str(50_000_000)})
+    assert r.status_code == 413
+
+
+def test_daily_upload_cap(client, monkeypatch):
+    monkeypatch.setattr("app.main.MAX_UPLOADS_PER_DAY", 2)
+    token = token_of(client, "Sparks Electric")
+    send = lambda: client.post(f"/u/{token}/upload", files={"file": ("c.png", PNG, "image/png")})
+    assert send().status_code == 200 and send().status_code == 200
+    r = send()
+    assert r.status_code == 400 and "a lot of uploads" in r.text
+
+
+@pytest.mark.parametrize("head, kind", [
+    (b"%PDF-1.7", "pdf"), (b"\xff\xd8\xff\xe0", "jpeg"), (PNG, "png"),
+    (b"\0\0\0\x18ftypheic", "heic"), (b"GIF89a", None), (b"", None),
+])
+def test_detect_kind(head, kind):
+    assert detect_kind(head) == kind
+
+
+def vendor_id_of(client, name):
+    return client.app_state.conn.execute("SELECT id FROM vendors WHERE name = ?", (name,)).fetchone()[0]
+
+
+def test_edit_vendor_prefills_and_saves(client):
+    vid = vendor_id_of(client, "ABC Plumbing LLC")
+    form_page = client.get(f"/vendors/{vid}/edit").text
+    assert 'value="1,000,000"' in form_page and 'value="abc@example.com"' in form_page
+
+    bad = client.post(f"/vendors/{vid}/edit", data={"name": "ABC Plumbing LLC", "email": "nope"})
+    assert bad.status_code == 400 and "Nothing was changed yet." in bad.text
+
+    ok = client.post(f"/vendors/{vid}/edit", data={"name": "ABC Plumbing LLC", "email": "new@example.com",
+                                                    "gl_each_occurrence": "2M", "workers_comp": "yes"})
+    assert ok.status_code == 200
+    assert "$2M each occurrence" in ok.text and "Workers" in ok.text
+    assert "aggregate" not in ok.text  # left blank, so no longer required
+
+
+def test_new_link_kills_the_old_one(client):
+    vid, old = vendor_id_of(client, "ABC Plumbing LLC"), token_of(client, "ABC Plumbing LLC")
+    page = client.post(f"/vendors/{vid}/new-link")
+    assert "The old one no longer works" in page.text
+    assert client.get(f"/u/{old}").status_code == 404
+    assert client.get(f"/u/{token_of(client, 'ABC Plumbing LLC')}").status_code == 200
+
+
+def test_delete_vendor_removes_certificates_and_files(client, tmp_path):
+    vid, token = vendor_id_of(client, "ABC Plumbing LLC"), token_of(client, "ABC Plumbing LLC")
+    review = client.post(f"/u/{token}/upload", files={"file": ("cert.png", PNG, "image/png")})
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    client.post(f"/u/{token}/save", data={k: str(v) for k, v in READ_FIELDS.items()} | {"file_name": file_name})
+
+    board = client.post(f"/vendors/{vid}/delete")
+    assert "ABC Plumbing" not in board.text and "Sparks Electric" in board.text
+    assert not list((tmp_path / "uploads").iterdir())
+    assert client.app_state.conn.execute("SELECT COUNT(*) FROM certificates").fetchone()[0] == 0
+    assert client.get(f"/u/{token}").status_code == 404
+    assert client.post(f"/vendors/{vid}/delete").status_code == 404
+
+
+def test_vendor_admin_needs_the_password(client):
+    vid = vendor_id_of(client, "ABC Plumbing LLC")
+    for path in ("edit", "new-link", "delete"):
+        assert client.post(f"/vendors/{vid}/{path}", auth=("owner", "wrong")).status_code == 401
+    assert client.app_state.conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0] == 2

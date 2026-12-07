@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Certificate of insurance for {{ vendor.name }}{% endblock %}
+{% block body %}
+{% if owner %}<a class="back" href="/vendors/{{ vendor.id }}">← Back to {{ vendor.name }}</a>{% endif %}
+<h1>{% if owner %}Add a certificate for {{ vendor.name }}{% else %}Hi {{ vendor.name }}{% endif %}</h1>
+{% if not owner %}<p>Please send us your certificate of insurance (COI). It takes about a minute.</p>{% endif %}
+
+{% set lines = describe(vendor) %}
+{% if lines %}
+<section class="panel">
+  <h2>Cover we need</h2>
+  <ul>{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if error %}<div class="alert" role="alert"><p>{{ error }}</p></div>{% endif %}
+
+<form id="upload" method="post" action="/u/{{ vendor.token }}/upload" enctype="multipart/form-data" class="stack">
+  <input type="hidden" name="owner" value="{{ '1' if owner else '' }}">
+  <label class="button big picker" for="file">Take a photo or choose a file</label>
+  <input id="file" class="visually-hidden" type="file" name="file" accept="image/*,.heic,.pdf,application/pdf" required>
+  <p class="hint">A phone photo, a screenshot, or a PDF. Up to 10 MB.
+    {% if not can_read %}You'll type the details on the next screen.{% endif %}</p>
+  <noscript><button class="button" type="submit">Upload</button></noscript>
+  <p id="busy" class="notice" role="status" hidden>Reading your certificate. This can take up to a minute…</p>
+</form>
+
+<p class="or">or</p>
+<a class="button quiet big" href="/u/{{ vendor.token }}/manual{{ '?owner=1' if owner else '' }}">Enter manually</a>
+{% endblock %}

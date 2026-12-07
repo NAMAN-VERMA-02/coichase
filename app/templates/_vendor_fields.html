@@ -1,0 +1,13 @@
+<label for="name">Business name</label>
+<input id="name" name="name" value="{{ form.name or '' }}" required autocomplete="organization">
+<label for="email">Email</label>
+<input id="email" name="email" type="email" value="{{ form.email or '' }}" required>
+<p class="hint">Minimum cover. Leave a box blank if you don't require it.</p>
+<div class="grid">
+  {% for key, label in [("gl_each_occurrence", "General liability, each occurrence"), ("gl_aggregate", "General liability, aggregate"), ("auto", "Auto"), ("workers_comp", "Workers' comp (yes or amount)"), ("umbrella", "Umbrella")] %}
+  <div>
+    <label for="{{ key }}">{{ label }}</label>
+    <input id="{{ key }}" name="{{ key }}" value="{{ form[key] or '' }}" placeholder="e.g. $1M">
+  </div>
+  {% endfor %}
+</div>

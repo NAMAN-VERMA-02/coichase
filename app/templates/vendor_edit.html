@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ vendor.name }} · coichase{% endblock %}
+{% block body %}
+<a class="back" href="/vendors/{{ vendor.id }}">← {{ vendor.name }}</a>
+<h1>Edit vendor</h1>
+
+{% if errors %}
+<div class="alert" role="alert">
+  <p><strong>Nothing was changed yet.</strong> Please fix this and try again:</p>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<section class="panel">
+  <form method="post" action="/vendors/{{ vendor.id }}/edit" class="stack">
+    {% include "_vendor_fields.html" %}
+    <button class="button" type="submit">Save changes</button>
+  </form>
+</section>
+{% endblock %}

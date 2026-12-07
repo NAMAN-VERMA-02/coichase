@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Insurance certificates · coichase{% endblock %}
+{% block body %}
+<header class="top">
+  <span class="brand">coichase</span>
+  <a class="button quiet small" href="/vendors/new">Add vendors</a>
+</header>
+
+{% if not cards %}
+  <h1>Add your vendors to get started.</h1>
+  <p>Upload your vendor list as a spreadsheet (CSV), or add them one at a time.</p>
+  <a class="button" href="/vendors/new">Add vendors</a>
+{% else %}
+  <h1>
+    {% if counts.red %}{{ counts.red }} vendor{{ "s need" if counts.red != 1 else " needs" }} attention.
+    {% elif counts.yellow %}Everyone is covered. {{ counts.yellow }} expire{{ "" if counts.yellow != 1 else "s" }} soon.
+    {% else %}Everyone is covered.{% endif %}
+  </h1>
+  <p class="muted">{{ counts.red }} action needed · {{ counts.yellow }} expiring soon · {{ counts.green }} covered</p>
+
+  {% if sent %}
+    <p class="notice" role="status">Wrote {{ sent }} reminder email{{ "" if sent == "1" else "s" }} to the outbox folder. Nothing was sent.</p>
+  {% endif %}
+
+  <ul class="cards">
+    {% for c in cards %}
+    <li>
+      <a class="card {{ c.status }}" href="/vendors/{{ c.vendor.id }}">
+        <span class="badge {{ c.status }}">{{ STATUS_WORDS[c.status] }}</span>
+        <strong class="name">{{ c.vendor.name }}</strong>
+        <span class="reason">{{ c.reasons[0][1] }}{% if c.reasons|length > 1 %} <span class="muted">+{{ c.reasons|length - 1 }} more</span>{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <form method="post" action="/reminders" class="stack">
+    <button class="button quiet" type="submit">Send reminders</button>
+    <p class="hint">Writes an email for every vendor who isn't green into the <code>outbox</code> folder. Dry run: nothing is actually sent.</p>
+  </form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Saved · {{ vendor.name }}{% endblock %}
+{% block body %}
+{% if owner %}
+  <h1>Saved.</h1>
+{% elif status == "green" %}
+  <h1>Thank you! You're all set.</h1>
+{% elif status == "yellow" %}
+  <h1>Thank you! One thing to know:</h1>
+{% else %}
+  <h1>Thank you. We still need something:</h1>
+{% endif %}
+
+<section class="result {{ status }}">
+  <span class="badge {{ status }}">{{ STATUS_WORDS[status] }}</span>
+  <ul class="reasons">{% for level, text in reasons %}<li>{{ text }}</li>{% endfor %}</ul>
+</section>
+
+{% if owner %}
+  <a class="button" href="/vendors/{{ vendor.id }}">Back to {{ vendor.name }}</a>
+{% elif status != "green" %}
+  <p>If you have a newer or corrected certificate, you can send it now. Your insurance agent can usually email one the same day.</p>
+  <a class="button" href="/u/{{ vendor.token }}">Upload another certificate</a>
+{% endif %}
+{% endblock %}
