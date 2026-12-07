@@ -1,0 +1,10 @@
+.venv/
+.cache/
+.impeccable/
+__pycache__/
+.pytest_cache/
+data/
+outbox/
+# third-party sample certificates: fetch them with eval/download_samples.py
+eval/samples/
+.claude/

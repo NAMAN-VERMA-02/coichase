@@ -1,0 +1,5 @@
+name,email,gl_each_occurrence,gl_aggregate,auto,workers_comp,umbrella
+ABC Plumbing LLC,office@abcplumbing.example,1M,2M,1M,yes,
+Sparks Electric Inc,jo@sparkselectric.example,"$1,000,000","$2,000,000",1M,1M,5M
+Green Leaf Landscaping,hello@greenleaf.example,1M,2M,,yes,
+Ridge Roofing Co,ridge@ridgeroofing.example,2M,4M,1M,1M,5M
