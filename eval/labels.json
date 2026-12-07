@@ -1,0 +1,88 @@
+{
+  "_about": "Hand-labelled by reading each page image. Only non-empty fields are listed; every other certificate field is expected to be empty. Placeholders and instructions printed in a box ('Policy Number', 'TBD', 'xx/xx/xx', 'Name of Vendor', 'Insurance Company Name', 'Required') count as empty.",
+  "s01.pdf": {
+    "source": "https://portal.ct.gov/-/media/DCP/food_standards/Standards/HOD/sample-of-certificate.pdf",
+    "fields": {"gl_each_occurrence": 1000000, "auto_combined_single": 1000000}
+  },
+  "s02.pdf": {
+    "source": "https://www.mghomecare.com/wp-content/uploads/2022/01/COI-Example-Acord-25-2016_03.pdf",
+    "fields": {"gl_each_occurrence": 1000000, "gl_aggregate": 2000000}
+  },
+  "s03.pdf": {
+    "source": "https://www.larimer.org/sites/default/files/uploads/2021/evidence_of_coverage_example_certificate_-_eoc.pdf",
+    "fields": {
+      "gl_insurer": "Travelers Indemnity of Wisconsin", "gl_policy": "NGA0105086-09",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000,
+      "auto_insurer": "Reliance Insurance of Pennsylvania", "auto_policy": "0105081-RDE", "auto_combined_single": 1000000,
+      "umb_insurer": "State Insurance Company", "umb_policy": "46699898", "umb_each_occurrence": 1000000,
+      "wc_insurer": "Reliance Insurance of Pennsylvania", "wc_policy": "JKA010-9087654", "wc_el_each_accident": 500000
+    }
+  },
+  "s06.pdf": {
+    "source": "https://ogs.ny.gov/system/files/documents/2019/07/SampleCertificateofInsurance.pdf",
+    "fields": {"gl_each_occurrence": 1000000, "gl_aggregate": 2000000}
+  },
+  "s07.pdf": {
+    "source": "http://ucor.com/wp-content/uploads/2026/04/Sample-Certificate-of-Insurance-R1.pdf",
+    "fields": {
+      "insured_name": "ABC Construction",
+      "gl_policy": "GL 123456789", "gl_effective": "2019-04-01", "gl_expires": "2020-04-01",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000,
+      "auto_policy": "CA 123456789", "auto_effective": "2019-04-01", "auto_expires": "2020-04-01", "auto_combined_single": 1000000,
+      "umb_policy": "EX 123456789", "umb_effective": "2019-04-01", "umb_expires": "2020-04-01", "umb_each_occurrence": 1000000,
+      "wc_policy": "WC 123456789", "wc_effective": "2019-04-01", "wc_expires": "2020-04-01", "wc_el_each_accident": 1000000
+    }
+  },
+  "s08.pdf": {
+    "source": "https://www.mcplazas.com/download_file/view/638/499",
+    "fields": {"gl_each_occurrence": 1000000, "gl_aggregate": 2000000, "auto_combined_single": 1000000,
+               "umb_each_occurrence": 5000000, "wc_el_each_accident": 1000000}
+  },
+  "s09.pdf": {
+    "source": "https://www.etamu.edu/wp-content/uploads/2025/05/Sample-COI-with-Additional-Insured.pdf",
+    "fields": {
+      "insured_name": "Ernie & Burts Food Truck",
+      "gl_policy": "CGL 123456", "gl_effective": "2024-01-01", "gl_expires": "2024-12-31",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000,
+      "auto_policy": "CAL 987654", "auto_effective": "2024-01-01", "auto_expires": "2024-12-31", "auto_combined_single": 1000000
+    }
+  },
+  "s10.pdf": {
+    "source": "https://www.tampa.gov/sites/default/files/document/2025/sample-certificate-of-insurance.pdf",
+    "fields": {
+      "insured_name": "ABC Contractor",
+      "gl_policy": "123456789", "gl_effective": "2025-01-01", "gl_expires": "2026-01-01",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000
+    }
+  },
+  "s12.pdf": {
+    "source": "https://bpb-us-e1.wpmucdn.com/blogs.cornell.edu/dist/8/4200/files/2022/08/Sample-COI-Vendors-08-03-2020.pdf",
+    "fields": {
+      "insured_name": "SAMPLE-VENDOR",
+      "gl_policy": "CGL 123456", "gl_effective": "2020-09-01", "gl_expires": "2020-09-01",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000,
+      "auto_policy": "CAL 987654", "auto_effective": "2020-09-01", "auto_expires": "2020-09-01", "auto_combined_single": 1000000,
+      "umb_policy": "UMB 345678", "umb_effective": "2020-09-01", "umb_expires": "2020-09-01", "umb_each_occurrence": 5000000,
+      "wc_policy": "WC-23456", "wc_effective": "2020-09-01", "wc_expires": "2020-09-01", "wc_el_each_accident": 1000000
+    }
+  },
+  "s13.pdf": {
+    "source": "https://jamailsmith.com/wp-content/uploads/2020/08/vendor-insurance-requirements-August-2020.pdf",
+    "fields": {"gl_each_occurrence": 1000000, "gl_aggregate": 2000000, "auto_combined_single": 1000000,
+               "umb_each_occurrence": 1000000, "wc_el_each_accident": 1000000}
+  },
+  "s15.pdf": {
+    "source": "https://cdlex.org/wp-content/uploads/2023/12/Sample-Certificate-of-Insurance.pdf",
+    "fields": {
+      "insured_name": "XYZ General Contractors",
+      "gl_insurer": "Valley Forge Insurance Co", "gl_policy": "7040309380", "gl_effective": "2023-10-31", "gl_expires": "2024-10-31",
+      "gl_each_occurrence": 1000000, "gl_aggregate": 2000000,
+      "auto_insurer": "Valley Forge Insurance Co", "auto_policy": "7040309394", "auto_effective": "2023-10-31", "auto_expires": "2024-10-31",
+      "auto_combined_single": 1000000,
+      "umb_insurer": "The Continental Insurance Company", "umb_policy": "7040309346", "umb_effective": "2023-10-31", "umb_expires": "2024-10-31",
+      "umb_each_occurrence": 15000000,
+      "wc_insurer": "The Continental Insurance Company", "wc_policy": "7040309363", "wc_effective": "2023-10-31", "wc_expires": "2024-10-31",
+      "wc_el_each_accident": 1000000
+    }
+  }
+}
