@@ -34,6 +34,11 @@
     <a class="button" href="/u/{{ vendor.token }}?owner=1">Upload their certificate</a>
     <a class="button quiet" href="/u/{{ vendor.token }}/manual?owner=1">Enter manually</a>
   </div>
+  <h2 class="gap">Or ask their insurance agent</h2>
+  <p class="hint">A certificate sent by the agent is harder to fake than one from the vendor. This opens your email
+    app with your requirements and the upload link written{% if cert and cert.producer_email %}, addressed to
+    {{ cert.producer_email }} (the agent on their last certificate){% else %}; add the agent's address{% endif %}.</p>
+  <a class="button quiet small" href="{{ ask_agent }}">Ask the agent for the certificate</a>
 </section>
 
 <section class="panel">

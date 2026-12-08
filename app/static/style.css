@@ -175,3 +175,4 @@ main:has(.report) { max-width: 1000px; }
   .badge { border: 1px solid currentColor; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 .row.tight { margin-top: 0; gap: 8px; }
+.gap { margin-top: 24px; }

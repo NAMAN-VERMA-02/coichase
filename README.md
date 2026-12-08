@@ -144,6 +144,11 @@ Choices worth knowing:
 own claim and doesn't prove a policy is active. A vendor's page shows the agent from the certificate and an
 "Ask the agent to confirm" button that opens an email to the agent listing the policy numbers and dates. The page
 also says to look the agency up yourself if you don't know it, since a forged certificate can carry a fake agent.
+"Ask the agent for the certificate" opens an email to the agent on the vendor's last certificate (or with an empty
+To: line if there isn't one yet) asking for a certificate that shows your requirements, with the vendor's upload
+link. A certificate straight from the agent is harder to fake. When the agent replies, save the reply as `.eml` and
+use "Add a certificate from an email": a sender who isn't a vendor is matched through the agent email on exactly one
+vendor's last certificate, and the vendor's page then shows which email the certificate came from.
 
 **Compliance report.** "Download compliance report" on the board opens `/report`: every vendor with its status,
 every reason, the day its certificate was saved, the report date, and the note that a certificate isn't proof the

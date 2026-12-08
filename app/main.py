@@ -85,6 +85,17 @@ def verify_link(cert):
     return mailto(cert["producer_email"], "Please confirm a certificate of insurance", body)
 
 
+def request_from_agent_link(vendor, cert, upload_link):
+    """mailto asking the vendor's insurance agent for a certificate that meets the requirements.
+    Addressed to the agent on the last certificate, if there is one; otherwise the owner fills it in."""
+    wanted = "\n".join(f"  - {line}" for line in describe_requirements(db.requirements(vendor)))
+    body = (f"Hello,\n\nWe work with {vendor['name']}, and your agency may handle their insurance. "
+            f"Could you send us a certificate of insurance for them, with us as certificate holder"
+            + (f", showing:\n\n{wanted}\n\n" if wanted else "?\n\n")
+            + f"You can reply with it attached, or upload it here:\n{upload_link}\n\nThank you!\n")
+    return mailto((cert or {}).get("producer_email") or "", f"Certificate of insurance for {vendor['name']}", body)
+
+
 def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.today):
     db_path = db_path or os.environ.get("COICHASE_DB", "data/coichase.db")
     uploads = Path(uploads_dir or os.environ.get("COICHASE_UPLOADS", "data/uploads"))
@@ -250,8 +261,9 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         vendor = vendor_or_404(vendor_id)
         s = reminder_settings()
         info = status_of(vendor)
-        return page(request, "vendor_detail.html", link=f"{s['base_url'].rstrip('/')}/u/{vendor['token']}",
-                    reqs=db.requirements(vendor), verify=verify_link(info["cert"]),
+        link = f"{s['base_url'].rstrip('/')}/u/{vendor['token']}"
+        return page(request, "vendor_detail.html", link=link, reqs=db.requirements(vendor),
+                    verify=verify_link(info["cert"]), ask_agent=request_from_agent_link(vendor, info["cert"], link),
                     reminded=reminded_recently(vendor, today(), s["every_days"]), every_days=s["every_days"],
                     new_link=request.query_params.get("new_link"), **info)
 
@@ -325,6 +337,10 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             return refuse("That email is over 10 MB.")
         sender, files = read_eml(raw)
         vendor = db.vendor_by_email(conn, sender) if sender else None
+        if sender and not vendor:  # perhaps the agent replied: the agent on exactly one vendor's certificate
+            by_agent = [v for v in db.all_vendors(conn)
+                        if ((db.latest_certificate(conn, v["id"])[0] or {}).get("producer_email") or "").lower() == sender]
+            vendor = by_agent[0] if len(by_agent) == 1 else None
         if not vendor:
             return refuse(f"No vendor has the email address {sender or '(none found in the file)'}. "
                           f"Add it to the right vendor, or upload the certificate from that vendor's page.")

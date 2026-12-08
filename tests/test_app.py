@@ -249,7 +249,8 @@ def test_vendor_page_offers_reminder_and_agent_check(client):
     page = client.get(f"/vendors/{vid}").text
     assert "Meets requirements" in page and "Email ABC Plumbing LLC a reminder" not in page
     assert "Acme Insurance Agency · 555-0100" in page
-    verify = page.split('href="mailto:certs@acme-agency.example')[1].split('"')[0]
+    verify = page.split("Ask the agent to confirm")[0].rsplit('href="', 1)[1]
+    assert verify.startswith("mailto:certs@acme-agency.example?subject=Please%20confirm")
     assert "GL1" in verify and "CA1" in verify
 
 
@@ -433,3 +434,20 @@ def test_read_eml_finds_attachments_inside_a_forwarded_email():
     outer.add_attachment(email_inner)
     sender, files = read_eml(bytes(outer))
     assert sender == "jo@example.com" and files == [(b"%PDF-1.7 fake", "pdf")]
+
+
+def test_ask_the_agent_for_the_certificate(client):
+    from urllib.parse import unquote
+    vid, token = vendor_id_of(client, "ABC Plumbing LLC"), token_of(client, "ABC Plumbing LLC")
+    link = client.get(f"/vendors/{vid}").text.split('Ask the agent for the certificate')[0].rsplit('href="', 1)[1]
+    assert link.startswith("mailto:?subject=Certificate%20of%20insurance")  # no agent known yet: owner adds it
+    body = unquote(link.replace("&amp;", "&"))
+    assert "General liability: $1M each occurrence, $2M aggregate" in body and f"/u/{token}" in body
+
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"producer_email": "certs@acme-agency.example"}
+    client.post(f"/u/{token}/save", data=form)
+    assert 'href="mailto:certs@acme-agency.example?subject=Certificate%20of%20insurance' in client.get(f"/vendors/{vid}").text
+
+    # the agent's reply, saved as .eml, is matched to the vendor through the last certificate
+    review = client.post("/intake/eml", files={"file": ("r.eml", eml("certs@acme-agency.example", ("c.png", PNG, "image/png")), "message/rfc822")})
+    assert review.status_code == 200 and "for ABC Plumbing LLC" in review.text
