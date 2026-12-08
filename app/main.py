@@ -12,17 +12,18 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import db
-from .checks import ADDL_FIELDS, COVERAGES, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
+from .checks import ADDL_FIELDS, COVERAGES, PRODUCER_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
 from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind
 from .reminders import settings as reminder_settings
-from .reminders import write_reminders
+from .reminders import SUBJECT, mailto, reminder_text, write_reminders
 from .vendors import COLUMNS, FLAG, parse_amount, parse_vendor, parse_vendors_csv
 
 HERE = Path(__file__).parent
 TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 EXTENSIONS = {"pdf": "pdf", "jpeg": "jpg", "png": "png", "heic": "heic"}
 STATUS_ORDER = {RED: 0, YELLOW: 1, GREEN: 2}
-STATUS_WORDS = {RED: "Action needed", YELLOW: "Expiring soon", GREEN: "Covered"}
+# "Meets requirements", not "Covered": a certificate is the vendor's claim, not proof the policy is active.
+STATUS_WORDS = {RED: "Action needed", YELLOW: "Expiring soon", GREEN: "Meets requirements"}
 MAX_UPLOADS_PER_DAY = 20  # per vendor; each upload is a paid Claude call
 basic = HTTPBasic(auto_error=False)
 log = logging.getLogger("coichase")
@@ -60,6 +61,19 @@ def describe_requirements(reqs):
     if reqs.get("additional_insured"):
         lines.append("You as additional insured")
     return lines
+
+
+def verify_link(cert):
+    """mailto asking the agent on the certificate to confirm the policies, or None without an agent email."""
+    if not (cert and cert.get("producer_email")):
+        return None
+    policies = [f"  - {cover}: policy {cert[f'{code}_policy']}, {cert.get(f'{code}_effective') or '?'} to "
+                f"{cert.get(f'{code}_expires') or '?'}"
+                for code, (cover, _) in COVERAGES.items() if cert.get(f"{code}_policy")]
+    body = (f"Hello,\n\nWe received a certificate of insurance listing you as the agent for "
+            f"{cert.get('insured_name') or 'our vendor'}. Could you confirm these policies are in force?\n\n"
+            + "\n".join(policies) + "\n\nThank you!\n")
+    return mailto(cert["producer_email"], "Please confirm a certificate of insurance", body)
 
 
 def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.today):
@@ -170,9 +184,15 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     @app.get("/vendors/{vendor_id}", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
     def vendor_detail(request: Request, vendor_id: int):
         vendor = vendor_or_404(vendor_id)
-        link =f"{reminder_settings()['base_url'].rstrip('/')}/u/{vendor['token']}"
-        return page(request, "vendor_detail.html", link=link, reqs=db.requirements(vendor),
-                    new_link=request.query_params.get("new_link"), **status_of(vendor))
+        base_url = reminder_settings()["base_url"]
+        info = status_of(vendor)
+        reminder = None
+        if info["status"] != GREEN:
+            body = reminder_text(vendor, status_of(vendor, "vendor")["reasons"], base_url)
+            reminder = mailto(vendor["email"], SUBJECT, body)
+        return page(request, "vendor_detail.html", link=f"{base_url.rstrip('/')}/u/{vendor['token']}",
+                    reqs=db.requirements(vendor), reminder=reminder, verify=verify_link(info["cert"]),
+                    new_link=request.query_params.get("new_link"), **info)
 
     def vendor_or_404(vendor_id):
         vendor = db.vendor_by_id(conn, vendor_id)
@@ -256,7 +276,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         if not kind:
             return again("Please upload a photo (JPG, PNG, HEIC) or a PDF.")
         uploaded_today = [p for p in uploads.glob(f"{vendor['id']}-*")
-                          if date.fromtimestamp(p.stat().st_mtime) == today()]
+                          if date.fromtimestamp(p.stat().st_mtime) == date.today()]  # a rate limit, so the real clock
         if len(uploaded_today) >= MAX_UPLOADS_PER_DAY:
             return again("That's a lot of uploads for one day. Please use “Enter manually”, or try again tomorrow.")
         file_name = f"{vendor['id']}-{secrets.token_hex(8)}.{EXTENSIONS[kind]}"
@@ -289,7 +309,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             file_name = None
 
         cert, errors = {}, []
-        for field in ["insured_name"] + [f"{c}_{p}" for c in COVERAGES for p in ("insurer", "policy", "effective", "expires")]:
+        for field in ["insured_name"] + PRODUCER_FIELDS + [f"{c}_{p}" for c in COVERAGES for p in ("insurer", "policy", "effective", "expires")]:
             cert[field] = (form.get(field) or "").strip() or None
         for field in ADDL_FIELDS:
             cert[field] = form.get(field) == "yes"

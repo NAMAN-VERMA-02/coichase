@@ -25,6 +25,9 @@ CERT_FIELDS = ["insured_name"] + [
 # The ADDL INSD box on an ACORD 25. The workers' comp row has none.
 ADDL_FIELDS = [f"{code}_addl_insd" for code in ("gl", "auto", "umb")]
 CERT_FIELDS += ADDL_FIELDS
+# The PRODUCER box: the insurance agent who can confirm the policies are real and active.
+PRODUCER_FIELDS = ["producer_name", "producer_email", "producer_phone"]
+CERT_FIELDS += PRODUCER_FIELDS
 
 NAME_NOISE = {"inc", "incorporated", "llc", "ltd", "limited", "co", "corp", "corporation",
               "company", "the", "lp", "llp", "pc", "pllc", "dba"}

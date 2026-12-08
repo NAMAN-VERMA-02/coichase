@@ -223,3 +223,20 @@ def test_additional_insured_requirement_and_checkbox(client):
     done = client.post(f"/u/{token}/save", data=form | {"gl_addl_insd": "yes"})
     assert "please send us a copy too" in done.text
     assert "Additional insured marked" in client.get(f"/vendors/{vid}").text
+
+
+def test_vendor_page_offers_reminder_and_agent_check(client):
+    vid, token = vendor_id_of(client, "ABC Plumbing LLC"), token_of(client, "ABC Plumbing LLC")
+    page = client.get(f"/vendors/{vid}").text
+    assert 'href="mailto:abc@example.com?subject=Please%20send' in page
+    assert token in page.split("mailto:")[1].split('"')[0]  # the upload link is in the email body
+
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {
+        "auto_combined_single": "1M", "producer_name": "Acme Insurance Agency",
+        "producer_email": "certs@acme-agency.example", "producer_phone": "555-0100"}
+    client.post(f"/u/{token}/save", data=form)
+    page = client.get(f"/vendors/{vid}").text
+    assert "Meets requirements" in page and "Email ABC Plumbing LLC a reminder" not in page
+    assert "Acme Insurance Agency · 555-0100" in page
+    verify = page.split('href="mailto:certs@acme-agency.example')[1].split('"')[0]
+    assert "GL1" in verify and "CA1" in verify

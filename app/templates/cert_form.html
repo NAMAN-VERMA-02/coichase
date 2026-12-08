@@ -38,6 +38,18 @@
   <label for="insured_name">Insured (the business name on the certificate)</label>
   <input id="insured_name" name="insured_name" value="{{ cert.insured_name or '' }}" autocomplete="organization">
 
+  <details {% if cert.producer_name or cert.producer_email %}open{% endif %}>
+    <summary>Insurance agent <span class="hint">the “Producer” box, top left</span></summary>
+    <div class="grid">
+      <div><label for="producer_name">Agency name</label>
+        <input id="producer_name" name="producer_name" value="{{ cert.producer_name or '' }}"></div>
+      <div><label for="producer_email">Agent email</label>
+        <input id="producer_email" name="producer_email" type="email" value="{{ cert.producer_email or '' }}"></div>
+      <div><label for="producer_phone">Agent phone</label>
+        <input id="producer_phone" name="producer_phone" type="tel" value="{{ cert.producer_phone or '' }}"></div>
+    </div>
+  </details>
+
   {% for code in required %}
   <fieldset>
     <legend>{{ COVERAGES[code][0] }} <span class="hint">required</span></legend>

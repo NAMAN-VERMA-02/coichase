@@ -24,6 +24,7 @@ Copy the values printed on it into the JSON fields.
 - wc = workers compensation and employers' liability (limit: E.L. each accident)
 - insurer: the insurer named for that row's INSR LTR letter.
 - insured_name: the insured business name only, without address.
+- producer_name, producer_email, producer_phone: the insurance agency in the PRODUCER box (name only, no address).
 - addl_insd: true only if that row's ADDL INSD box is marked (Y or X).
 - Dates as YYYY-MM-DD (two-digit years are 20xx). Limits in whole dollars (1,000,000 -> 1000000).
 - Use "" for text and 0 for limits when the box is blank, unreadable, or holds a placeholder or

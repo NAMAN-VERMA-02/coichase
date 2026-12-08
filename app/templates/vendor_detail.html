@@ -7,6 +7,7 @@
 <section class="result {{ status }}">
   <span class="badge {{ status }}">{{ STATUS_WORDS[status] }}</span>
   <ul class="reasons">{% for level, text in reasons %}<li>{{ text }}</li>{% endfor %}</ul>
+  {% if reminder %}<a class="button small" href="{{ reminder }}">Email {{ vendor.name }} a reminder</a>{% endif %}
 </section>
 
 {% if new_link %}
@@ -40,6 +41,7 @@
     {% if cert_row.file_name %}<a href="/vendors/{{ vendor.id }}/file">View the file</a>{% endif %}</p>
   <dl class="facts">
     <dt>Insured</dt><dd>{{ cert.insured_name or "—" }}</dd>
+    <dt>Agent</dt><dd>{{ cert.producer_name or "Not shown" }}{% if cert.producer_phone %} · {{ cert.producer_phone }}{% endif %}{% if cert.producer_email %} · {{ cert.producer_email }}{% endif %}</dd>
     {% for code, (cover, limits) in COVERAGES.items() %}
       {% if cert[code ~ "_policy"] or cert[code ~ "_expires"] or cert[code ~ "_insurer"] %}
       <dt>{{ cover }}</dt>
@@ -52,6 +54,9 @@
       {% endif %}
     {% endfor %}
   </dl>
+  <p class="hint">This is what the certificate says. It doesn't prove the policies are active. The agent can confirm
+    that; if you don't know the agency, look up its number yourself instead of trusting the one printed here.</p>
+  {% if verify %}<a class="button quiet small" href="{{ verify }}">Ask the agent to confirm</a>{% endif %}
 </section>
 {% endif %}
 

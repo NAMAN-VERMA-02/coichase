@@ -6,9 +6,27 @@ import os
 from datetime import date
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import quote
 
 from . import db
 from .checks import GREEN, check
+
+
+SUBJECT = "Please send an updated certificate of insurance"
+
+
+def reminder_text(vendor, reasons, base_url):
+    lines = "\n".join(f"  - {text}" for _, text in reasons)
+    return (f"Hi {vendor['name']},\n\n"
+            f"We need an up-to-date certificate of insurance from you:\n\n{lines}\n\n"
+            f"You can upload it here. A photo from your phone is fine:\n"
+            f"{base_url.rstrip('/')}/u/{vendor['token']}\n\n"
+            f"Thank you!\n")
+
+
+def mailto(to, subject, body):
+    """A link that opens the owner's own email app with the message already written."""
+    return f"mailto:{quote(to, safe='@')}?subject={quote(subject)}&body={quote(body)}"
 
 
 def write_reminders(conn, outbox, today, base_url, from_addr):
@@ -24,15 +42,8 @@ def write_reminders(conn, outbox, today, base_url, from_addr):
         msg = EmailMessage()
         msg["From"] = from_addr
         msg["To"] = vendor["email"]
-        msg["Subject"] = "Please send an updated certificate of insurance"
-        lines = "\n".join(f"  - {text}" for _, text in reasons)
-        msg.set_content(
-            f"Hi {vendor['name']},\n\n"
-            f"We need an up-to-date certificate of insurance from you:\n\n{lines}\n\n"
-            f"You can upload it here. A photo from your phone is fine:\n"
-            f"{base_url.rstrip('/')}/u/{vendor['token']}\n\n"
-            f"Thank you!\n"
-        )
+        msg["Subject"] = SUBJECT
+        msg.set_content(reminder_text(vendor, reasons, base_url))
         path = outbox / f"{today.isoformat()}_vendor{vendor['id']}.eml"
         path.write_bytes(bytes(msg))
         written.append(path)

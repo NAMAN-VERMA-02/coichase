@@ -25,10 +25,10 @@ A small, private web app for general contractors and property managers. It runs 
                                                                             |
         +-------------------------------------------------------------------+
         v
-  Board: one card per vendor, red first          "Send reminders" -> outbox/*.eml (never sent)
+  Board: one card per vendor, red first          "Email a reminder" -> your email app
     red    missing / expired / limit too low / wrong name
     yellow expires within 30 days
-    green  covered
+    green  meets your requirements (per the certificate)
 ```
 
 ## Run it
@@ -86,7 +86,7 @@ it's saved. The owner can do the same from a vendor's page.
 
 **4. Reading the certificate.** `app/extract.py` sends the file to Claude (`claude-sonnet-5-5`) with a JSON schema
 for the fields: insured name, and for each of general liability, auto, workers' comp and umbrella: insurer, policy
-number, start and end dates, limits, and whether the row's "ADDL INSD" box is marked. Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
+number, start and end dates, limits, and whether the row's "ADDL INSD" box is marked; plus the agent in the "PRODUCER" box (name, email, phone). Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
 converted first. PDFs are sent as documents by default, so Claude sees the page itself. `COICHASE_PDF_MODE=text`
 sends pdfplumber's text instead (cheaper). The default is "document" because one of the public samples (s15) is a
 scan with a hidden OCR text layer that reads policy `7040309380` as `7U4U3U9380`: having text doesn't mean the
@@ -99,7 +99,7 @@ copied. Without an API key the app still works; vendors type the details in.
 |---|---|---|
 | 🔴 Action needed | no certificate; required cover missing; limit below the requirement (even with the umbrella) or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing; additional insured required but not marked | "Auto cover is $500k, you require $1M." |
 | 🟡 Expiring soon | expires in 1 to 30 days | "General liability cover expires in 21 days (Dec 28, 2026)." |
-| 🟢 Covered | everything required is in place for more than 30 days | "All required cover is in place until Mar 1, 2027." |
+| 🟢 Meets requirements | everything required is in place for more than 30 days | "All required cover is in place until Mar 1, 2027." |
 
 Choices worth knowing:
 - **Expiry day counts as expired.** Policies usually end at 12:01 AM on the expiry date, so on that day the vendor is red, not yellow.
@@ -118,9 +118,14 @@ Choices worth knowing:
 - Vendors see the same reasons, worded "we require" instead of "you require".
 
 **6. Board.** One card per vendor, red first, then yellow, then green. The headline gives the answer first
-("2 vendors need attention.").
+("2 vendors need attention."). Green is called "Meets requirements", not "Covered": a certificate is the vendor's
+own claim and doesn't prove a policy is active. A vendor's page shows the agent from the certificate and an
+"Ask the agent to confirm" button that opens an email to the agent listing the policy numbers and dates. The page
+also says to look the agency up yourself if you don't know it, since a forged certificate can carry a fake agent.
 
-**7. Reminders.** "Send reminders" writes one email per non-green vendor into `outbox/` as `.eml` files, with the
+**7. Reminders.** On a vendor's page that isn't green, "Email … a reminder" opens your own email app with the
+reasons and their upload link already written, so it goes from your address and you can read it first.
+"Write reminder emails" on the board writes one email per non-green vendor into `outbox/` as `.eml` files, with the
 reasons and their upload link. **It never sends email.** Running it twice on the same day overwrites the same
 files. For a daily cron job:
 
@@ -168,11 +173,11 @@ What the app does to stay safe:
 - Each vendor link can upload at most 20 files a day, because every upload is a paid Claude call.
 - Claude calls time out after 2 minutes with one retry; failures are logged and the vendor gets the manual form.
 
-Not done yet: no multi-user accounts; reminder emails are not sent for you, and uploaded files that were never saved stay in `data/uploads/`.
+Not done yet: no multi-user accounts; reminder emails are not sent automatically (you send them from your email app), and uploaded files that were never saved stay in `data/uploads/`.
 
 ## Tests
 
-`pytest` runs 88 tests in under a minute, with no network or API key:
+`pytest` runs 89 tests in under a minute, with no network or API key:
 
 - `tests/test_checks.py`: expiry edges (expired yesterday, expires today, tomorrow, in 30 days, in 31 days), limits below / equal / above, aggregate checked separately, limit not shown, missing coverage, workers' comp required with no amount, umbrella making up a short limit (and not when too small, expired, not started, needed for itself, or the limit isn't shown), additional insured required, not-yet-started policy, name match and mismatch, reason wording.
 - `tests/test_vendors_csv.py`: good files, Excel BOM, Latin-1, quoted amounts, unknown or missing columns, bad emails, bad or suspiciously small amounts, duplicates, unquoted `$1,000,000`, empty files.
@@ -185,7 +190,7 @@ Not done yet: no multi-user accounts; reminder emails are not sent for you, and 
 universities, agencies and insurance brokers (source URLs in `eval/labels.json`). I labelled each one by reading
 the page image, including zoomed crops where text was small. That is 11 × 22 = 242 fields, 103 of which have a
 value; the other 139 are blank or hold a placeholder, which tests whether the reader invents values. The
-three "ADDL INSD" boxes are not labelled yet, so the eval doesn't score them.
+three "ADDL INSD" boxes and the agent (PRODUCER) fields are not labelled yet, so the eval doesn't score them.
 
 ```powershell
 .venv\Scripts\python eval\download_samples.py

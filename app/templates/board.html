@@ -13,10 +13,12 @@
 {% else %}
   <h1>
     {% if counts.red %}{{ counts.red }} vendor{{ "s need" if counts.red != 1 else " needs" }} attention.
-    {% elif counts.yellow %}Everyone is covered. {{ counts.yellow }} expire{{ "" if counts.yellow != 1 else "s" }} soon.
-    {% else %}Everyone is covered.{% endif %}
+    {% elif counts.yellow %}Every certificate meets your requirements. {{ counts.yellow }} expire{{ "" if counts.yellow != 1 else "s" }} soon.
+    {% else %}Every certificate meets your requirements.{% endif %}
   </h1>
-  <p class="muted">{{ counts.red }} action needed · {{ counts.yellow }} expiring soon · {{ counts.green }} covered</p>
+  <p class="muted">{{ counts.red }} action needed · {{ counts.yellow }} expiring soon · {{ counts.green }} meet requirements</p>
+  <p class="hint">Based on what each certificate says. A certificate isn't proof the policy is active or that you're
+    actually an additional insured: ask the agent to confirm, and keep the endorsements.</p>
 
   {% if sent %}
     <p class="notice" role="status">Wrote {{ sent }} reminder email{{ "" if sent == "1" else "s" }} to the outbox folder. Nothing was sent.</p>
@@ -35,8 +37,9 @@
   </ul>
 
   <form method="post" action="/reminders" class="stack">
-    <button class="button quiet" type="submit">Send reminders</button>
-    <p class="hint">Writes an email for every vendor who isn't green into the <code>outbox</code> folder. Dry run: nothing is actually sent.</p>
+    <button class="button quiet" type="submit">Write reminder emails</button>
+    <p class="hint">Writes an email for every vendor who isn't green into the <code>outbox</code> folder; nothing is sent.
+      To send one now, open the vendor and use its “Email … a reminder” button, which opens your own email app.</p>
   </form>
 {% endif %}
 {% endblock %}
