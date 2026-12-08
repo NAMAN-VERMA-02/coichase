@@ -116,6 +116,7 @@ def pdf_text(data: bytes):
 class ClaudeExtractor:
     """pdf_mode "document": Claude reads the PDF itself (sees the page, works for scans).
     pdf_mode "text": send pdfplumber's text for PDFs that have a text layer (cheaper)."""
+    provider = "Anthropic"  # named on the pages, so people know where their file goes
 
     def __init__(self, client=None, model=MODEL, pdf_mode="document"):
         import anthropic

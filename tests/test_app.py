@@ -121,7 +121,6 @@ def test_reminders_write_eml_files_only_for_non_green(client, tmp_path):
 def test_owner_pages_need_the_password(client, monkeypatch):
     assert client.get("/", auth=("owner", "wrong")).status_code == 401
     assert client.post("/reminders", auth=("owner", "wrong")).status_code == 401
-    assert client.get("/vendors/1/file", auth=("owner", "wrong")).status_code == 401
     assert client.get("/").status_code == 200
     vendor_page = f"/u/{token_of(client, 'Sparks Electric')}"
     monkeypatch.delenv("COICHASE_OWNER_PASSWORD")
@@ -338,3 +337,39 @@ def test_reminders_resume_after_the_set_days(tmp_path):
     assert len(send(TODAY)[0]) == 1
     assert send(TODAY + timedelta(days=6)) == ([], 1)
     assert len(send(TODAY + timedelta(days=7))[0]) == 1
+
+
+def test_uploaded_file_is_deleted_once_the_details_are_saved(client, tmp_path):
+    token = token_of(client, "ABC Plumbing LLC")
+    review = client.post(f"/u/{token}/upload", files={"file": ("cert.png", PNG, "image/png")})
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    assert (tmp_path / "uploads" / file_name).exists()
+    client.post(f"/u/{token}/save", data={k: str(v) for k, v in READ_FIELDS.items()} | {"file_name": file_name})
+    assert not list((tmp_path / "uploads").iterdir())
+    assert "read from a file, which was then deleted" in client.get(f"/vendors/{vendor_id_of(client, 'ABC Plumbing LLC')}").text
+
+
+def test_cleanup_deletes_unsaved_uploads_after_24_hours(tmp_path):
+    import os
+    from datetime import datetime, timedelta
+    from app import db
+    conn, uploads = db.connect(tmp_path / "c.db"), tmp_path / "up"
+    uploads.mkdir()
+    old, new = uploads / "1-old.png", uploads / "1-new.png"
+    old.write_bytes(PNG), new.write_bytes(PNG)
+    now = datetime.now()
+    day_ago = (now - timedelta(hours=25)).timestamp()
+    os.utime(old, (day_ago, day_ago))
+    assert db.cleanup_uploads(conn, uploads, now) == 1
+    assert [p.name for p in uploads.iterdir()] == ["1-new.png"]
+
+
+def test_privacy_line_names_the_provider_only_when_files_are_sent(client, tmp_path):
+    assert "aren't sent anywhere" in client.get("/").text  # the fake reader sends nothing
+    from app.extract import ClaudeExtractor
+    assert ClaudeExtractor.provider == "Anthropic"
+    reader = FakeExtractor()
+    reader.provider = ClaudeExtractor.provider
+    c = TestClient(create_app(tmp_path / "p.db", tmp_path / "up2", reader, today=lambda: TODAY))
+    c.auth = ("owner", "s3cret")
+    assert "sent to Anthropic under its API terms" in c.get("/").text

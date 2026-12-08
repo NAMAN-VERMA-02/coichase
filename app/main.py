@@ -2,11 +2,13 @@ import logging
 import os
 import re
 import secrets
-from datetime import date
+import threading
+import time
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -89,10 +91,21 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     conn = db.connect(db_path)
     reader = default_extractor() if extractor == "default" else extractor
 
+    def sweep():  # unsaved uploads are deleted after 24 hours, checked every hour
+        while True:
+            time.sleep(3600)
+            try:
+                db.cleanup_uploads(conn, uploads, datetime.now())
+            except Exception:
+                log.exception("cleaning up uploads failed")
+
+    db.cleanup_uploads(conn, uploads, datetime.now())
+    threading.Thread(target=sweep, daemon=True).start()
+
     app = FastAPI(title="coichase", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.globals.update(COVERAGES=COVERAGES, ADDL_FIELDS=ADDL_FIELDS, SUBR_FIELDS=SUBR_FIELDS, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
+    templates.env.globals.update(COVERAGES=COVERAGES, PROVIDER=getattr(reader, "provider", None), ADDL_FIELDS=ADDL_FIELDS, SUBR_FIELDS=SUBR_FIELDS, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
                                  describe=lambda vendor: describe_requirements(db.requirements(vendor)))
     templates.env.filters["nice"] = nice_date
 
@@ -246,13 +259,6 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             path.unlink(missing_ok=True)
         return RedirectResponse("/", status_code=303)
 
-    @app.get("/vendors/{vendor_id}/file", dependencies=[Depends(owner_only)])
-    def certificate_file(vendor_id: int):
-        _, row = db.latest_certificate(conn, vendor_id)
-        if not row or not row["file_name"]:
-            raise HTTPException(404)
-        return FileResponse(uploads / row["file_name"])
-
     @app.post("/vendors/{vendor_id}/checked", dependencies=[Depends(owner_only)])
     def checked_by_hand(vendor_id: int):
         _, row = db.latest_certificate(conn, vendor_or_404(vendor_id)["id"])
@@ -301,9 +307,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         kind = detect_kind(data)
         if not kind:
             return again("Please upload a photo (JPG, PNG, HEIC) or a PDF.")
-        uploaded_today = [p for p in uploads.glob(f"{vendor['id']}-*")
-                          if date.fromtimestamp(p.stat().st_mtime) == date.today()]  # a rate limit, so the real clock
-        if len(uploaded_today) >= MAX_UPLOADS_PER_DAY:
+        if db.uploads_today(conn, vendor["id"], date.today()) >= MAX_UPLOADS_PER_DAY:  # a rate limit: the real clock
             return again("That's a lot of uploads for one day. Please use “Enter manually”, or try again tomorrow.")
         file_name = f"{vendor['id']}-{secrets.token_hex(8)}.{EXTENSIONS[kind]}"
         (uploads / file_name).write_bytes(data)
@@ -355,7 +359,9 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
 
         if gaps:
             cert["partly_read"] = gaps
-        db.save_certificate(conn, vendor["id"], cert, "upload" if file_name else "manual", file_name)
+        db.save_certificate(conn, vendor["id"], cert, "upload" if file_name else "manual")
+        if file_name:  # the details are saved, so the file itself isn't kept
+            (uploads / file_name).unlink(missing_ok=True)
         return page(request, "done.html", owner=owner, **status_of(vendor, audience="owner" if owner else "vendor"))
 
     app.state.conn = conn

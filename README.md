@@ -80,12 +80,14 @@ has is refused, so nobody gets the same reminder twice under two names.
 **2. Links.** Each vendor gets a random 32-character link (`secrets.token_urlsafe`). Only someone with the link can
 upload for that vendor. A wrong or malformed link shows a calm "link not found" page. If a link reaches the wrong
 person, "Make a new link" on the vendor's page replaces it, and the old one stops working at once. The same page
-lets the owner edit a vendor's name, email and required cover, or delete the vendor with their certificates and files.
+lets the owner edit a vendor's name, email and required cover, or delete the vendor with their certificates.
 
 **3. Upload or type.** On the link, the vendor either uploads a photo, screenshot (JPG, PNG, HEIC) or PDF, or taps
 "Enter manually". Uploads are checked by their first bytes (not the file name), limited to 10 MB and, for PDFs,
 10 pages. Whatever is read automatically lands in the same editable form, so a person always confirms it before
-it's saved. The owner can do the same from a vendor's page.
+it's saved. **The file is deleted as soon as its details are saved**; a file whose details are never saved is
+deleted after 24 hours (checked when the app starts and then every hour, `db.cleanup_uploads`). Only the typed or
+confirmed details are kept. The owner can do the same from a vendor's page.
 
 **4. Reading the certificate.** `app/extract.py` sends the file to Claude (`claude-sonnet-5-5`) with a JSON schema
 for the fields: insured name, and for each of general liability, auto, workers' comp and umbrella: insurer, policy
@@ -176,7 +178,7 @@ The app is one Python process with a SQLite file. To let vendors reach their lin
    The proxy must pass the original `Host` header (Caddy does by default); the cross-site check compares against it.
 2. **Set** `COICHASE_OWNER_PASSWORD`, `COICHASE_BASE_URL=https://coi.your-company.com` (used in links and emails),
    `COICHASE_FROM`, and `ANTHROPIC_API_KEY`.
-3. **Back up the `data/` folder** (the database and the uploaded certificates). Copying it once a day is enough;
+3. **Back up the `data/` folder** (the database; uploaded files are deleted once their details are saved, so they don't need a backup). Copying it once a day is enough;
    SQLite's own `.backup` command is safe while the app runs.
 4. **Reminders:** add the cron line above. Emails land in `outbox/` for you to send; nothing is sent automatically.
 
@@ -189,7 +191,16 @@ What the app does to stay safe:
 - Each vendor link can upload at most 20 files a day, because every upload is a paid Claude call.
 - Claude calls time out after 2 minutes with one retry; failures are logged and the vendor gets the manual form.
 
-Not done yet: no multi-user accounts; reminder emails are not sent automatically (you send them from your email app), and uploaded files that were never saved stay in `data/uploads/`.
+Not done yet: no multi-user accounts; reminder emails are not sent automatically (you send them from your email app).
+
+### Privacy
+
+The board and the vendor upload page say, in one line, what happens to a file: with `ANTHROPIC_API_KEY` set, it is
+sent to Anthropic under its API terms to be read (without the key it isn't sent anywhere); this app deletes it as
+soon as its details are saved, or after 24 hours (checked hourly) if they never are. The saved details (names,
+policy numbers, dates, limits, the agent's contact) stay in `data/coichase.db` until you delete the vendor.
+Since the file isn't kept, the owner can no longer open the original from the vendor's page; ask the vendor or the
+agent for it.
 
 ## Tests
 

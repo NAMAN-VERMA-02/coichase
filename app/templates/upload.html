@@ -21,6 +21,8 @@
   <input id="file" class="visually-hidden" type="file" name="file" accept="image/*,.heic,.pdf,application/pdf" required>
   <p class="hint">A phone photo, a screenshot, or a PDF. Up to 10 MB.
     {% if not can_read %}You'll type the details on the next screen.{% endif %}</p>
+  <p class="hint">{% if PROVIDER %}Your file is sent to {{ PROVIDER }} under its API terms to be read. {% endif %}We delete
+    the file once the details are saved, or after 24 hours if they never are.</p>
   <noscript><button class="button" type="submit">Upload</button></noscript>
   <p id="busy" class="notice" role="status" hidden>Reading your certificate. This can take up to a minute…</p>
 </form>

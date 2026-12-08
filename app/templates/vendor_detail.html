@@ -46,8 +46,7 @@
 {% if cert %}
 <section class="panel">
   <h2>Certificate on file</h2>
-  <p class="hint">Saved {{ cert_row.created_at[:10] }} ({{ "from a file" if cert_row.file_name else "typed in" }}).
-    {% if cert_row.file_name %}<a href="/vendors/{{ vendor.id }}/file">View the file</a>{% endif %}</p>
+  <p class="hint">Saved {{ cert_row.created_at[:10] }} ({{ "read from a file, which was then deleted" if cert_row.source == "upload" else "typed in" }}).</p>
   <dl class="facts">
     <dt>Insured</dt><dd>{{ cert.insured_name or "—" }}</dd>
     <dt>Agent</dt><dd>{{ cert.producer_name or "Not shown" }}{% if cert.producer_phone %} · {{ cert.producer_phone }}{% endif %}{% if cert.producer_email %} · {{ cert.producer_email }}{% endif %}</dd>
@@ -81,7 +80,7 @@
 
 <details>
   <summary>Delete this vendor</summary>
-  <p>This removes {{ vendor.name }}, their certificates and uploaded files. It can't be undone.</p>
+  <p>This removes {{ vendor.name }}, their certificates and any unsaved uploads. It can't be undone.</p>
   <form method="post" action="/vendors/{{ vendor.id }}/delete">
     <button class="button danger" type="submit">Delete {{ vendor.name }}</button>
   </form>

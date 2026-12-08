@@ -1,7 +1,7 @@
 import json
 import secrets
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .vendors import REQ_FIELDS
 
@@ -98,6 +98,27 @@ def upload_gaps(conn, file_name, vendor_id):
     row = conn.execute("SELECT gaps FROM uploads WHERE file_name = ? AND vendor_id = ?",
                        (file_name, vendor_id)).fetchone()
     return json.loads(row["gaps"] or "[]") if row else None
+
+
+def uploads_today(conn, vendor_id, day):
+    return conn.execute("SELECT COUNT(*) FROM uploads WHERE vendor_id = ? AND created_at LIKE ?",
+                        (vendor_id, f"{day.isoformat()}%")).fetchone()[0]
+
+
+def cleanup_uploads(conn, uploads_dir, at):
+    """Delete uploaded files more than 24 hours old (a saved file is already gone). Returns how many.
+
+    The upload rows hold no certificate data, only what couldn't be read; they're kept 30 days for the
+    daily upload cap and for a review form left open past the 24 hours."""
+    cutoff = at - timedelta(hours=24)
+    deleted = 0
+    for path in uploads_dir.iterdir():
+        if datetime.fromtimestamp(path.stat().st_mtime) < cutoff:
+            path.unlink(missing_ok=True)
+            deleted += 1
+    with conn:
+        conn.execute("DELETE FROM uploads WHERE created_at < ?", ((at - timedelta(days=30)).isoformat(),))
+    return deleted
 
 
 def mark_checked(conn, certificate_id):

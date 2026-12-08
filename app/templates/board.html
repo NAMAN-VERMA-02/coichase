@@ -44,4 +44,8 @@
       To send one now, open the vendor and use its “Email … a reminder” button, which opens your own email app.</p>
   </form>
 {% endif %}
+<p class="hint privacy">{% if PROVIDER %}Uploaded certificates are sent to {{ PROVIDER }} under its API terms to be read.
+  {% else %}Uploaded certificates aren't sent anywhere: automatic reading is off.{% endif %}
+  Each file is deleted from this app as soon as its details are saved, or after 24 hours (checked hourly) if they never
+  are. The saved details stay in this app's database until you delete the vendor.</p>
 {% endblock %}
