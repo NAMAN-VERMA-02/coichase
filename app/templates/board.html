@@ -3,7 +3,10 @@
 {% block body %}
 <header class="top">
   <span class="brand">coichase</span>
-  <a class="button quiet small" href="/vendors/new">Add vendors</a>
+  <span class="row tight">
+    {% if cards %}<a class="button quiet small" href="/report">Download compliance report</a>{% endif %}
+    <a class="button quiet small" href="/vendors/new">Add vendors</a>
+  </span>
 </header>
 
 {% if not cards %}

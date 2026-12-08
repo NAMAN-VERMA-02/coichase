@@ -170,11 +170,20 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
 
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
     def board(request: Request):
-        cards = [status_of(v) for v in db.all_vendors(conn)]
-        cards.sort(key=lambda c: (STATUS_ORDER[c["status"]], c["vendor"]["name"].lower()))
-        counts = {s: sum(c["status"] == s for c in cards) for s in STATUS_ORDER}
+        cards, counts = all_cards()
         return page(request, "board.html", cards=cards, counts=counts, sent=request.query_params.get("sent"),
                     skipped=request.query_params.get("skipped"), every_days=reminder_settings()["every_days"])
+
+    def all_cards():
+        cards = [status_of(v) for v in db.all_vendors(conn)]
+        cards.sort(key=lambda c: (STATUS_ORDER[c["status"]], c["vendor"]["name"].lower()))
+        return cards, {s: sum(c["status"] == s for c in cards) for s in STATUS_ORDER}
+
+    @app.get("/report", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def report(request: Request):
+        """Print-ready page; the browser's "Save as PDF" makes the PDF, so no PDF library is needed."""
+        cards, counts = all_cards()
+        return page(request, "report.html", cards=cards, counts=counts, today=today())
 
     @app.get("/vendors/new", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
     def new_vendors(request: Request):

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Certificate of insurance compliance report · {{ today|nice }}{% endblock %}
+{% block body %}
+<div class="no-print">
+  <a class="back" href="/">← All vendors</a>
+  <button id="print" class="button small" type="button">Print or save as PDF</button>
+</div>
+
+<h1>Certificate of insurance compliance report</h1>
+<p>As of {{ today|nice }}. {{ cards|length }} vendor{{ "" if cards|length == 1 else "s" }}:
+  {{ counts.red }} action needed, {{ counts.yellow }} to look at soon, {{ counts.green }} meet requirements.</p>
+<p class="hint">Based on what each certificate says. A certificate isn't proof the policy is active or that you're
+  actually an additional insured: ask the agent to confirm, and keep the endorsements.</p>
+
+<table class="report">
+  <thead><tr><th scope="col">Vendor</th><th scope="col">Status</th><th scope="col">Why</th><th scope="col">Certificate saved</th></tr></thead>
+  <tbody>
+  {% for c in cards %}
+    <tr>
+      <th scope="row">{{ c.vendor.name }}<br><span class="hint">{{ c.vendor.email }}</span></th>
+      <td><span class="badge {{ c.status }}">{{ c.label }}</span></td>
+      <td><ul class="reasons">{% for level, text in c.reasons %}<li>{{ text }}</li>{% endfor %}</ul></td>
+      <td>{{ c.cert_row.created_at[:10] if c.cert_row else "None" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -17,3 +17,9 @@ if (copy) {
     copy.textContent = "Copied";
   });
 }
+
+// Compliance report: the browser's print dialog also saves as PDF.
+var print = document.getElementById("print");
+if (print) {
+  print.addEventListener("click", function () { window.print(); });
+}

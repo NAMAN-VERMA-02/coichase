@@ -373,3 +373,15 @@ def test_privacy_line_names_the_provider_only_when_files_are_sent(client, tmp_pa
     c = TestClient(create_app(tmp_path / "p.db", tmp_path / "up2", reader, today=lambda: TODAY))
     c.auth = ("owner", "s3cret")
     assert "sent to Anthropic under its API terms" in c.get("/").text
+
+
+def test_compliance_report_lists_every_vendor_with_reasons_and_the_note(client):
+    assert 'href="/report"' in client.get("/").text
+    report = client.get("/report")
+    assert report.status_code == 200
+    text = " ".join(report.text.split())
+    assert "As of Dec 7, 2026." in text and "2 vendors: 2 action needed, 0 to look at soon, 0 meet requirements." in text
+    assert "ABC Plumbing LLC" in text and "Sparks Electric" in text and text.count("No certificate on file yet.") == 2
+    assert "A certificate isn't proof the policy is active" in text
+    assert 'id="print"' in text and "onclick" not in text
+    assert client.get("/report", auth=("owner", "wrong")).status_code == 401

@@ -158,3 +158,20 @@ details[open] summary { margin-bottom: 12px; }
 
 .check { display: flex; align-items: center; gap: 12px; min-height: 48px; font-weight: 500; }
 .check input { width: 24px; height: 24px; margin: 0; flex: none; }
+
+/* Compliance report: a wide table, and print-ready so "Save as PDF" in the browser makes the PDF. */
+.report { width: 100%; border-collapse: collapse; margin: 24px 0; background: var(--surface); }
+.report th, .report td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.report thead th { font-size: 0.9rem; color: var(--muted); }
+.report .reasons { margin: 0; }
+.report .badge { white-space: nowrap; }
+.no-print { display: flex; justify-content: space-between; align-items: center; }
+main:has(.report) { max-width: 1000px; }
+@media print {
+  .no-print { display: none; }
+  body { background: #fff; }
+  main { max-width: none; padding: 0; }
+  .report tr { break-inside: avoid; }
+  .badge { border: 1px solid currentColor; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
+.row.tight { margin-top: 0; gap: 8px; }

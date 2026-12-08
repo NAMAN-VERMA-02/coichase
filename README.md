@@ -138,6 +138,12 @@ own claim and doesn't prove a policy is active. A vendor's page shows the agent 
 "Ask the agent to confirm" button that opens an email to the agent listing the policy numbers and dates. The page
 also says to look the agency up yourself if you don't know it, since a forged certificate can carry a fake agent.
 
+**Compliance report.** "Download compliance report" on the board opens `/report`: every vendor with its status,
+every reason, the day its certificate was saved, the report date, and the note that a certificate isn't proof the
+policy is active. "Print or save as PDF" opens the browser's print dialog, which saves it as a PDF. It's a
+print-styled HTML page rather than a server-made PDF on purpose: no PDF library (WeasyPrint needs GTK on Windows,
+ReportLab means laying the page out twice), and the report looks the same on screen and on paper.
+
 **7. Reminders.** On a vendor's page that isn't green, "Email … a reminder" opens your own email app with the
 reasons and their upload link already written, so it goes from your address and you can read it first. The app
 notes the day you clicked it ("You last reminded them on Dec 7, 2026."); it can't tell whether you then pressed send.
