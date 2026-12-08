@@ -346,7 +346,7 @@ def test_uploaded_file_is_deleted_once_the_details_are_saved(client, tmp_path):
     assert (tmp_path / "uploads" / file_name).exists()
     client.post(f"/u/{token}/save", data={k: str(v) for k, v in READ_FIELDS.items()} | {"file_name": file_name})
     assert not list((tmp_path / "uploads").iterdir())
-    assert "read from a file, which was then deleted" in client.get(f"/vendors/{vendor_id_of(client, 'ABC Plumbing LLC')}").text
+    assert "read from an uploaded file, which was then deleted" in client.get(f"/vendors/{vendor_id_of(client, 'ABC Plumbing LLC')}").text
 
 
 def test_cleanup_deletes_unsaved_uploads_after_24_hours(tmp_path):
@@ -385,3 +385,51 @@ def test_compliance_report_lists_every_vendor_with_reasons_and_the_note(client):
     assert "A certificate isn't proof the policy is active" in text
     assert 'id="print"' in text and "onclick" not in text
     assert client.get("/report", auth=("owner", "wrong")).status_code == 401
+
+
+def eml(sender, *attachments):
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, "me@example.com", "Re: certificate"
+    msg.set_content("Here you go.")
+    for name, data, mime in attachments:
+        msg.add_attachment(data, maintype=mime.split("/")[0], subtype=mime.split("/")[1], filename=name)
+    return bytes(msg)
+
+
+def test_email_intake_matches_sender_and_goes_through_the_review_form(client, tmp_path):
+    raw = eml("ABC Office <ABC@example.com>", ("coi.png", PNG, "image/png"))
+    review = client.post("/intake/eml", files={"file": ("reply.eml", raw, "message/rfc822")})
+    assert review.status_code == 200
+    assert "From an email by abc@example.com for ABC Plumbing LLC." in review.text and 'value="500,000"' in review.text
+
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    token = token_of(client, "ABC Plumbing LLC")
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"file_name": file_name, "owner": "1", "auto_combined_single": "1M"}
+    assert client.post(f"/u/{token}/save", data=form).status_code == 200
+    assert not list((tmp_path / "uploads").iterdir())
+    page = client.get(f"/vendors/{vendor_id_of(client, 'ABC Plumbing LLC')}").text
+    assert "Meets requirements" in page and "read from a file in an email from abc@example.com" in page
+
+
+def test_email_intake_refuses_unknown_sender_and_missing_attachment(client):
+    r = client.post("/intake/eml", files={"file": ("x.eml", eml("someone@else.example", ("c.png", PNG, "image/png")), "message/rfc822")})
+    assert r.status_code == 400 and "No vendor has the email address someone@else.example" in r.text
+    r = client.post("/intake/eml", files={"file": ("x.eml", eml("jo@example.com", ("notes.txt", b"hello", "text/plain")), "message/rfc822")})
+    assert r.status_code == 400 and "has no PDF or photo attached" in r.text
+    assert client.post("/intake/eml", files={"file": ("x.eml", b"x", "message/rfc822")}, auth=("owner", "wrong")).status_code == 401
+
+
+def test_read_eml_finds_attachments_inside_a_forwarded_email():
+    from email.message import EmailMessage
+    from app.intake import read_eml
+    email_inner = EmailMessage()
+    email_inner["From"] = "agent@agency.example"
+    email_inner.set_content("cert attached")
+    email_inner.add_attachment(b"%PDF-1.7 fake", maintype="application", subtype="pdf", filename="coi.pdf")
+    outer = EmailMessage()
+    outer["From"] = "Jo <jo@example.com>"
+    outer.set_content("Forwarding my agent's email.")
+    outer.add_attachment(email_inner)
+    sender, files = read_eml(bytes(outer))
+    assert sender == "jo@example.com" and files == [(b"%PDF-1.7 fake", "pdf")]

@@ -3,4 +3,5 @@
 {% block body %}
 <h1>{{ title }}</h1>
 <p>{{ text }}</p>
+{% if back %}<a class="button" href="{{ back }}">Back</a>{% endif %}
 {% endblock %}

@@ -46,7 +46,7 @@
 {% if cert %}
 <section class="panel">
   <h2>Certificate on file</h2>
-  <p class="hint">Saved {{ cert_row.created_at[:10] }} ({{ "read from a file, which was then deleted" if cert_row.source == "upload" else "typed in" }}).</p>
+  <p class="hint">Saved {{ cert_row.created_at[:10] }} ({% if cert_row.source == "manual" %}typed in{% else %}read from {{ "an uploaded file" if cert_row.source == "upload" else "a file in an " ~ cert_row.source }}, which was then deleted{% endif %}).</p>
   <dl class="facts">
     <dt>Insured</dt><dd>{{ cert.insured_name or "—" }}</dd>
     <dt>Agent</dt><dd>{{ cert.producer_name or "Not shown" }}{% if cert.producer_phone %} · {{ cert.producer_phone }}{% endif %}{% if cert.producer_email %} · {{ cert.producer_email }}{% endif %}</dd>

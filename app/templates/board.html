@@ -40,6 +40,15 @@
     {% endfor %}
   </ul>
 
+  <form method="post" action="/intake/eml" enctype="multipart/form-data" class="stack">
+    <label for="eml">Add a certificate from an email</label>
+    <input id="eml" type="file" name="file" accept=".eml,message/rfc822" required>
+    <p class="hint">Save the vendor's reply as an <code>.eml</code> file (in Outlook or Gmail: “Download message” or drag
+      it out). It's matched to the vendor by the sender's email, and the attached certificate goes through the same
+      review form. No mailbox is connected and nothing is sent.</p>
+    <button class="button quiet" type="submit">Read the email</button>
+  </form>
+
   <form method="post" action="/reminders" class="stack">
     <button class="button quiet" type="submit">Write reminder emails</button>
     <p class="hint">Writes an email for every vendor who isn't green and wasn't reminded in the last {{ every_days }} days

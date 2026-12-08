@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -15,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import db
 from .checks import ADDL_FIELDS, BOOL_FIELDS, COVERAGES, PRODUCER_FIELDS, SUBR_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money, nice_date
+from .intake import read_eml
 from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind, read_gaps
 from .reminders import settings as reminder_settings
 from .reminders import SUBJECT, mailto, reminded_recently, reminder_text, write_reminders
@@ -161,6 +163,34 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
                     cert=cert or {}, required=required_codes(vendor), owner=owner,
                     file_name=file_name, note=note, errors=errors or [])
 
+    def read_file(request, vendor, data, kind, owner, source, again, intro=""):
+        """Keep the file until its details are saved, read it, and show the editable form."""
+        if db.uploads_today(conn, vendor["id"], date.today()) >= MAX_UPLOADS_PER_DAY:  # a rate limit: the real clock
+            return again("That's a lot of uploads for one day. Please use “Enter manually”, or try again tomorrow.")
+        file_name = f"{vendor['id']}-{secrets.token_hex(8)}.{EXTENSIONS[kind]}"
+        (uploads / file_name).write_bytes(data)
+
+        if reader is None:
+            db.add_upload(conn, file_name, vendor["id"], [], source)
+            note = "Automatic reading is switched off, so please type the details from your certificate."
+            return cert_form(request, vendor, None, owner=owner, file_name=file_name, note=f"{intro}{note}")
+        fields, gaps = None, ["the file couldn't be read automatically"]
+        try:
+            fields = reader.extract(data, kind)
+            gaps = read_gaps(fields)
+            note = "We read these details from your file. Please check them and fix anything that's wrong."
+        except ExtractionError as e:
+            log.warning("could not read %s for vendor %s: %s", file_name, vendor["id"], e)
+            note = f"We couldn't read that file: {e} Please type the details below."
+        except Exception:
+            log.exception("reading %s for vendor %s failed", file_name, vendor["id"])
+            note = "We couldn't read that file just now. Please type the details below."
+        db.add_upload(conn, file_name, vendor["id"], gaps, source)
+        if fields and gaps:
+            note = (f"We could only read part of your file: {'; '.join(gaps)}. Please fill in what's missing. "
+                    f"Because the file wasn't fully read, this certificate will be checked by hand.")
+        return cert_form(request, vendor, fields, owner=owner, file_name=file_name, note=f"{intro}{note}")
+
     @app.exception_handler(404)
     async def not_found(request, exc):
         return page(request, "message.html", status_code=404, title="Link not found",
@@ -283,6 +313,29 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         db.set_reminded(conn, vendor_id, today())
         return RedirectResponse(mailto(vendor["email"], SUBJECT, body), status_code=303)
 
+    @app.post("/intake/eml", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
+    def email_intake(request: Request, file: UploadFile = File(...)):
+        """A vendor's reply saved as .eml: match the sender to a vendor, then the same review form as an upload."""
+        def refuse(text):
+            return page(request, "message.html", status_code=400, title="Couldn't use that email", text=text,
+                        back="/")
+
+        raw = file.file.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            return refuse("That email is over 10 MB.")
+        sender, files = read_eml(raw)
+        vendor = db.vendor_by_email(conn, sender) if sender else None
+        if not vendor:
+            return refuse(f"No vendor has the email address {sender or '(none found in the file)'}. "
+                          f"Add it to the right vendor, or upload the certificate from that vendor's page.")
+        if not files:
+            return refuse(f"The email from {sender} has no PDF or photo attached.")
+        data, kind = files[0]
+        intro = f"From an email by {sender} for {vendor['name']}. "
+        if len(files) > 1:
+            intro += f"It had {len(files)} files attached; this is the first. "
+        return read_file(request, vendor, data, kind, True, f"email from {sender}", refuse, intro)
+
     @app.post("/reminders", dependencies=[Depends(owner_only)])
     def send_reminders():
         s = reminder_settings()
@@ -316,31 +369,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         kind = detect_kind(data)
         if not kind:
             return again("Please upload a photo (JPG, PNG, HEIC) or a PDF.")
-        if db.uploads_today(conn, vendor["id"], date.today()) >= MAX_UPLOADS_PER_DAY:  # a rate limit: the real clock
-            return again("That's a lot of uploads for one day. Please use “Enter manually”, or try again tomorrow.")
-        file_name = f"{vendor['id']}-{secrets.token_hex(8)}.{EXTENSIONS[kind]}"
-        (uploads / file_name).write_bytes(data)
-
-        if reader is None:
-            db.add_upload(conn, file_name, vendor["id"], [])
-            note = "Automatic reading is switched off, so please type the details from your certificate."
-            return cert_form(request, vendor, None, owner=owner, file_name=file_name, note=note)
-        fields, gaps = None, ["the file couldn't be read automatically"]
-        try:
-            fields = reader.extract(data, kind)
-            gaps = read_gaps(fields)
-            note = "We read these details from your file. Please check them and fix anything that's wrong."
-        except ExtractionError as e:
-            log.warning("could not read %s for vendor %s: %s", file_name, vendor["id"], e)
-            note = f"We couldn't read that file: {e} Please type the details below."
-        except Exception:
-            log.exception("reading %s for vendor %s failed", file_name, vendor["id"])
-            note = "We couldn't read that file just now. Please type the details below."
-        db.add_upload(conn, file_name, vendor["id"], gaps)
-        if fields and gaps:
-            note = (f"We could only read part of your file: {'; '.join(gaps)}. Please fill in what's missing. "
-                    f"Because the file wasn't fully read, this certificate will be checked by hand.")
-        return cert_form(request, vendor, fields, owner=owner, file_name=file_name, note=note)
+        return read_file(request, vendor, data, kind, owner, "upload", again)
 
     @app.post("/u/{token}/save", response_class=HTMLResponse)
     async def save(request: Request, token: str):
@@ -348,8 +377,9 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         form = await request.form()
         owner = form.get("owner") == "1"
         file_name = form.get("file_name") or None
-        gaps = db.upload_gaps(conn, file_name, vendor["id"]) if file_name else None
-        if gaps is None or not (uploads / file_name).exists():
+        upload = db.upload_row(conn, file_name, vendor["id"]) if file_name else None
+        gaps = json.loads(upload["gaps"]) if upload else []
+        if not (upload and (uploads / file_name).exists()):
             file_name = None
 
         cert, errors = {}, []
@@ -368,7 +398,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
 
         if gaps:
             cert["partly_read"] = gaps
-        db.save_certificate(conn, vendor["id"], cert, "upload" if file_name else "manual")
+        db.save_certificate(conn, vendor["id"], cert, upload["source"] if file_name else "manual")
         if file_name:  # the details are saved, so the file itself isn't kept
             (uploads / file_name).unlink(missing_ok=True)
         return page(request, "done.html", owner=owner, **status_of(vendor, audience="owner" if owner else "vendor"))

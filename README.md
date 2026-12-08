@@ -89,6 +89,13 @@ it's saved. **The file is deleted as soon as its details are saved**; a file who
 deleted after 24 hours (checked when the app starts and then every hour, `db.cleanup_uploads`). Only the typed or
 confirmed details are kept. The owner can do the same from a vendor's page.
 
+**From an email.** When a vendor emails the certificate instead, save their reply as an `.eml` file and use "Add a
+certificate from an email" on the board. The sender's address is matched to the vendor with that email (case
+ignored); the first PDF or photo attached, including one inside a forwarded email, goes through the same reading
+and review form as an upload, and the vendor's page then says the certificate came from that email. An unknown
+sender or an email with no PDF or photo is refused with a plain message. No mailbox is connected and nothing is
+sent.
+
 **4. Reading the certificate.** `app/extract.py` sends the file to Claude (`claude-sonnet-5-5`) with a JSON schema
 for the fields: insured name, and for each of general liability, auto, workers' comp and umbrella: insurer, policy
 number, start and end dates, limits, and whether the row's "ADDL INSD" and "SUBR WVD" boxes are marked; whether the
@@ -261,6 +268,7 @@ app/checks.py      the traffic-light check and plain-English reasons
 app/vendors.py     CSV import and amount parsing ("$1M", "500k")
 app/extract.py     reading certificates with Claude; offline fake for tests
 app/reminders.py   .eml reminders; `python -m app.reminders` for cron
+app/intake.py      reading a saved .eml: sender and attached certificate files
 app/db.py          SQLite (stdlib sqlite3)
 app/templates/     Jinja pages;  app/static/style.css
 eval/              labels, download script, eval runner

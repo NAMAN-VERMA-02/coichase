@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS uploads (
     file_name TEXT PRIMARY KEY,
     vendor_id INTEGER NOT NULL,
     gaps TEXT,
+    source TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
 """
@@ -75,6 +76,10 @@ def email_taken(conn, email, except_id=None):
     return conn.execute("SELECT * FROM vendors WHERE email = ? AND id IS NOT ?", (email, except_id)).fetchone()
 
 
+def vendor_by_email(conn, email):
+    return conn.execute("SELECT * FROM vendors WHERE email = ?", (email,)).fetchone()
+
+
 def vendor_by_token(conn, token):
     return conn.execute("SELECT * FROM vendors WHERE token = ?", (token,)).fetchone()
 
@@ -87,17 +92,16 @@ def save_certificate(conn, vendor_id, data, source, file_name=None):
         )
 
 
-def add_upload(conn, file_name, vendor_id, gaps):
-    """gaps: what couldn't be read from the file, kept here so the vendor can't drop it from the form."""
+def add_upload(conn, file_name, vendor_id, gaps, source):
+    """gaps: what couldn't be read from the file; source: where it came from. Kept here, not in the form,
+    so the vendor can't change them."""
     with conn:
-        conn.execute("INSERT INTO uploads (file_name, vendor_id, gaps, created_at) VALUES (?, ?, ?, ?)",
-                     (file_name, vendor_id, json.dumps(gaps), now()))
+        conn.execute("INSERT INTO uploads (file_name, vendor_id, gaps, source, created_at) VALUES (?, ?, ?, ?, ?)",
+                     (file_name, vendor_id, json.dumps(gaps), source, now()))
 
 
-def upload_gaps(conn, file_name, vendor_id):
-    row = conn.execute("SELECT gaps FROM uploads WHERE file_name = ? AND vendor_id = ?",
-                       (file_name, vendor_id)).fetchone()
-    return json.loads(row["gaps"] or "[]") if row else None
+def upload_row(conn, file_name, vendor_id):
+    return conn.execute("SELECT * FROM uploads WHERE file_name = ? AND vendor_id = ?", (file_name, vendor_id)).fetchone()
 
 
 def uploads_today(conn, vendor_id, day):
