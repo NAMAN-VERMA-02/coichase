@@ -161,7 +161,9 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     def status_of(vendor, audience="owner"):
         cert, row = db.latest_certificate(conn, vendor["id"])
         status, reasons = check(vendor["name"], db.requirements(vendor), cert, today(), audience)
-        label = HAND_CHECK if status == YELLOW and cert.get("partly_read") else STATUS_WORDS[status]
+        label = STATUS_WORDS[status]
+        if status == YELLOW and cert.get("partly_read"):
+            label = HAND_CHECK if audience == "owner" else "Being checked by hand"
         return {"vendor": vendor, "cert": cert, "cert_row": row, "status": status, "reasons": reasons, "label": label}
 
     def required_codes(vendor):

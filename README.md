@@ -214,7 +214,7 @@ Not done yet: no multi-user accounts; reminder emails are not sent automatically
 ### Privacy
 
 The board and the vendor upload page say, in one line, what happens to a file: with `ANTHROPIC_API_KEY` set, it is
-sent to Anthropic under its API terms to be read (without the key it isn't sent anywhere); this app deletes it as
+sent to Anthropic under its API terms to be read (without the key it isn't sent to any outside service); this app deletes it as
 soon as its details are saved, or after 24 hours (checked hourly) if they never are. The saved details (names,
 policy numbers, dates, limits, the agent's contact) stay in `data/coichase.db` until you delete the vendor.
 Since the file isn't kept, the owner can no longer open the original from the vendor's page; ask the vendor or the
@@ -222,12 +222,12 @@ agent for it.
 
 ## Tests
 
-`pytest` runs 89 tests in under a minute, with no network or API key:
+`pytest` runs 110 tests, with no network or API key:
 
-- `tests/test_checks.py`: expiry edges (expired yesterday, expires today, tomorrow, in 30 days, in 31 days), limits below / equal / above, aggregate checked separately, limit not shown, missing coverage, workers' comp required with no amount, umbrella making up a short limit (and not when too small, expired, not started, needed for itself, or the limit isn't shown), additional insured required, not-yet-started policy, name match and mismatch, reason wording.
-- `tests/test_vendors_csv.py`: good files, Excel BOM, Latin-1, quoted amounts, unknown or missing columns, bad emails, bad or suspiciously small amounts, duplicates, unquoted `$1,000,000`, empty files.
-- `tests/test_extract.py`: the request sent to Claude (model, schema, fallback setting, image resizing, both PDF modes) using a stub client; refusals; HEIC conversion; cleaning of the model's output.
-- `tests/test_app.py`: the whole flow through the web app with a fake reader: import, upload, review, save, check, editing a vendor, a new link, deleting, the additional-insured checkbox, bad links, wrong file types, files over 10 MB, a forged file name, reminders, owner password (wrong and unset), cross-site posts, security headers, oversized requests, the daily upload cap.
+- `tests/test_checks.py`: expiry edges (expired yesterday, expires today, tomorrow, in 30 days, in 31 days), limits below / equal / above, aggregate checked separately, limit not shown, missing coverage, workers' comp required with no amount, umbrella making up a short limit (and not when too small, expired, not started, needed for itself, or the limit isn't shown), additional insured, waiver of subrogation (workers' comp included) and primary/non-contributory required, a partly read certificate staying yellow, not-yet-started policy, name match and mismatch, reason wording.
+- `tests/test_vendors_csv.py`: good files, Excel BOM, Latin-1, quoted amounts, unknown or missing columns, bad emails, bad or suspiciously small amounts, duplicates, the endorsement columns, unquoted `$1,000,000`, empty files.
+- `tests/test_extract.py`: the request sent to Claude (model, schema, fallback setting, image resizing, both PDF modes) using a stub client; refusals; HEIC conversion; cleaning of the model's output; what counts as a partial read.
+- `tests/test_app.py`: the whole flow through the web app with a fake reader: import, upload, review, save, check, editing a vendor, a new link, deleting, the additional-insured checkbox, bad links, wrong file types, files over 10 MB, a forged file name, reminders, owner password (wrong and unset), cross-site posts, security headers, oversized requests, the daily upload cap, a partly read upload staying yellow until the owner checks it, duplicate vendor emails refused, reminders skipped within the set days, files deleted on save and after 24 hours, the privacy line, the compliance report, `.eml` intake (vendor or agent sender, unknown sender, no attachment, forwarded email), the ask-the-agent email.
 
 ## Accuracy eval
 

@@ -283,6 +283,7 @@ def test_partly_read_file_is_yellow_until_the_owner_checks_it(client):
     file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
     form = {k: str(v) for k, v in READ_FIELDS.items()} | {"insured_name": "Sparks Electric", "file_name": file_name}
     done = client.post(f"/u/{token}/save", data=form).text
+    assert "Being checked by hand" in done
     assert ("We&#39;ll check this one by hand: part of the file couldn&#39;t be read (bottom half blurry); "
             "the insured name couldn&#39;t be read.") in done
     board = client.get("/").text
@@ -366,7 +367,7 @@ def test_cleanup_deletes_unsaved_uploads_after_24_hours(tmp_path):
 
 
 def test_privacy_line_names_the_provider_only_when_files_are_sent(client, tmp_path):
-    assert "aren't sent anywhere" in client.get("/").text  # the fake reader sends nothing
+    assert "aren't sent to any outside service" in client.get("/").text  # the fake reader sends nothing
     from app.extract import ClaudeExtractor
     assert ClaudeExtractor.provider == "Anthropic"
     reader = FakeExtractor()

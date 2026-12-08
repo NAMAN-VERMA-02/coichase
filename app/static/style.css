@@ -176,3 +176,4 @@ main:has(.report) { max-width: 1000px; }
 }
 .row.tight { margin-top: 0; gap: 8px; }
 .gap { margin-top: 24px; }
+.report td:last-child { white-space: nowrap; }
