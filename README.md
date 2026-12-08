@@ -137,10 +137,12 @@ own claim and doesn't prove a policy is active. A vendor's page shows the agent 
 also says to look the agency up yourself if you don't know it, since a forged certificate can carry a fake agent.
 
 **7. Reminders.** On a vendor's page that isn't green, "Email … a reminder" opens your own email app with the
-reasons and their upload link already written, so it goes from your address and you can read it first.
+reasons and their upload link already written, so it goes from your address and you can read it first. The app
+notes the day you clicked it ("You last reminded them on Dec 7, 2026."); it can't tell whether you then pressed send.
 "Write reminder emails" on the board writes one email per non-green vendor into `outbox/` as `.eml` files, with the
-reasons and their upload link. **It never sends email.** Running it twice on the same day overwrites the same
-files. For a daily cron job:
+reasons and their upload link. **It never sends email.** A vendor reminded in the last 7 days (either way) is skipped
+and the board says how many were; change the gap with `COICHASE_REMIND_EVERY_DAYS`. Running it twice on the same day
+writes nothing new. For a daily cron job:
 
 ```
 0 8 * * *  cd /path/to/coichase && .venv/bin/python -m app.reminders
@@ -155,6 +157,7 @@ files. For a daily cron job:
 | `COICHASE_OWNER_PASSWORD` | not set | **Required.** Password for the owner pages (any username). Without it they show "set the password" and stay closed. Vendor links never need it. |
 | `COICHASE_BASE_URL` | `http://127.0.0.1:8000` | Used in upload links and reminder emails |
 | `COICHASE_FROM` | `insurance@your-company.example` | From address in reminder emails |
+| `COICHASE_REMIND_EVERY_DAYS` | `7` | Don't write a reminder for a vendor reminded fewer than this many days ago |
 | `COICHASE_DB`, `COICHASE_UPLOADS`, `COICHASE_OUTBOX` | `data/coichase.db`, `data/uploads`, `outbox` | Where things are stored |
 | `COICHASE_FAKE_EXTRACTOR` | not set | Use the offline fake reader (returns nothing) for demos |
 

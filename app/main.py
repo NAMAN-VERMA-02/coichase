@@ -12,10 +12,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import db
-from .checks import ADDL_FIELDS, BOOL_FIELDS, COVERAGES, PRODUCER_FIELDS, SUBR_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
+from .checks import ADDL_FIELDS, BOOL_FIELDS, COVERAGES, PRODUCER_FIELDS, SUBR_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money, nice_date
 from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind, read_gaps
 from .reminders import settings as reminder_settings
-from .reminders import SUBJECT, mailto, reminder_text, write_reminders
+from .reminders import SUBJECT, mailto, reminded_recently, reminder_text, write_reminders
 from .vendors import COLUMNS, FLAGS, parse_amount, parse_vendor, parse_vendors_csv
 
 HERE = Path(__file__).parent
@@ -94,6 +94,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(COVERAGES=COVERAGES, ADDL_FIELDS=ADDL_FIELDS, SUBR_FIELDS=SUBR_FIELDS, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
                                  describe=lambda vendor: describe_requirements(db.requirements(vendor)))
+    templates.env.filters["nice"] = nice_date
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -159,7 +160,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         cards = [status_of(v) for v in db.all_vendors(conn)]
         cards.sort(key=lambda c: (STATUS_ORDER[c["status"]], c["vendor"]["name"].lower()))
         counts = {s: sum(c["status"] == s for c in cards) for s in STATUS_ORDER}
-        return page(request, "board.html", cards=cards, counts=counts, sent=request.query_params.get("sent"))
+        return page(request, "board.html", cards=cards, counts=counts, sent=request.query_params.get("sent"),
+                    skipped=request.query_params.get("skipped"), every_days=reminder_settings()["every_days"])
 
     @app.get("/vendors/new", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
     def new_vendors(request: Request):
@@ -194,14 +196,11 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     @app.get("/vendors/{vendor_id}", response_class=HTMLResponse, dependencies=[Depends(owner_only)])
     def vendor_detail(request: Request, vendor_id: int):
         vendor = vendor_or_404(vendor_id)
-        base_url = reminder_settings()["base_url"]
+        s = reminder_settings()
         info = status_of(vendor)
-        reminder = None
-        if info["status"] != GREEN:
-            body = reminder_text(vendor, status_of(vendor, "vendor")["reasons"], base_url)
-            reminder = mailto(vendor["email"], SUBJECT, body)
-        return page(request, "vendor_detail.html", link=f"{base_url.rstrip('/')}/u/{vendor['token']}",
-                    reqs=db.requirements(vendor), reminder=reminder, verify=verify_link(info["cert"]),
+        return page(request, "vendor_detail.html", link=f"{s['base_url'].rstrip('/')}/u/{vendor['token']}",
+                    reqs=db.requirements(vendor), verify=verify_link(info["cert"]),
+                    reminded=reminded_recently(vendor, today(), s["every_days"]), every_days=s["every_days"],
                     new_link=request.query_params.get("new_link"), **info)
 
     def vendor_or_404(vendor_id):
@@ -261,11 +260,19 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             db.mark_checked(conn, row["id"])
         return RedirectResponse(f"/vendors/{vendor_id}", status_code=303)
 
+    @app.get("/vendors/{vendor_id}/remind", dependencies=[Depends(owner_only)])
+    def remind(vendor_id: int):
+        """Note the reminder, then hand over to the owner's email app with it written."""
+        vendor = vendor_or_404(vendor_id)
+        body = reminder_text(vendor, status_of(vendor, "vendor")["reasons"], reminder_settings()["base_url"])
+        db.set_reminded(conn, vendor_id, today())
+        return RedirectResponse(mailto(vendor["email"], SUBJECT, body), status_code=303)
+
     @app.post("/reminders", dependencies=[Depends(owner_only)])
     def send_reminders():
         s = reminder_settings()
-        written = write_reminders(conn, s["outbox"], today(), s["base_url"], s["from_addr"])
-        return RedirectResponse(f"/?sent={len(written)}", status_code=303)
+        written, skipped = write_reminders(conn, s["outbox"], today(), s["base_url"], s["from_addr"], s["every_days"])
+        return RedirectResponse(f"/?sent={len(written)}&skipped={skipped}", status_code=303)
 
     # ---------- vendor link ----------
 

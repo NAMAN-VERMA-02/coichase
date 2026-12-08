@@ -1,6 +1,8 @@
 """End-to-end through the web app with the offline extractor (no API key needed)."""
+import base64
 from datetime import date
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -165,6 +167,13 @@ def test_detect_kind(head, kind):
     assert detect_kind(head) == kind
 
 
+def remind(client, vendor_id):
+    """GET the reminder link without following it: httpx can't build a redirect to a mailto: URL."""
+    auth = "Basic " + base64.b64encode(b"owner:s3cret").decode()
+    request = httpx.Request("GET", f"http://testserver/vendors/{vendor_id}/remind", headers={"authorization": auth})
+    return client._transport.handle_request(request)
+
+
 def vendor_id_of(client, name):
     return client.app_state.conn.execute("SELECT id FROM vendors WHERE name = ?", (name,)).fetchone()[0]
 
@@ -229,9 +238,10 @@ def test_additional_insured_requirement_and_checkbox(client):
 
 def test_vendor_page_offers_reminder_and_agent_check(client):
     vid, token = vendor_id_of(client, "ABC Plumbing LLC"), token_of(client, "ABC Plumbing LLC")
-    page = client.get(f"/vendors/{vid}").text
-    assert 'href="mailto:abc@example.com?subject=Please%20send' in page
-    assert token in page.split("mailto:")[1].split('"')[0]  # the upload link is in the email body
+    assert f'href="/vendors/{vid}/remind"' in client.get(f"/vendors/{vid}").text
+    mail = remind(client, vid)
+    assert mail.status_code == 303 and mail.headers["location"].startswith("mailto:abc@example.com?subject=Please%20send")
+    assert token in mail.headers["location"]  # the upload link is in the email body
 
     form = {k: str(v) for k, v in READ_FIELDS.items()} | {
         "auto_combined_single": "1M", "producer_name": "Acme Insurance Agency",
@@ -304,3 +314,27 @@ def test_an_email_can_belong_to_only_one_vendor(client):
     assert r.status_code == 400 and "already belongs to Sparks Electric" in r.text
     assert client.post(f"/vendors/{vid}/edit", data={"name": "ABC", "email": "abc@example.com"}).status_code == 200
     assert client.app_state.conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0] == 2
+
+
+def test_a_vendor_is_not_reminded_twice_within_the_set_days(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("COICHASE_REMIND_EVERY_DAYS", "3")
+    vid = vendor_id_of(client, "ABC Plumbing LLC")
+    assert remind(client, vid).status_code == 303  # the owner emailed ABC from its page
+    assert "You last reminded them on Dec 7, 2026." in client.get(f"/vendors/{vid}").text
+
+    r = client.post("/reminders")
+    assert "Wrote 1 reminder email to" in r.text and "Skipped 1 vendor reminded in the last 3 days." in r.text
+    assert [f.name for f in (tmp_path / "outbox").glob("*.eml")] == ["2026-12-07_vendor2.eml"]
+    assert "Wrote 0 reminder emails" in client.post("/reminders").text  # running again the same day adds nothing
+
+
+def test_reminders_resume_after_the_set_days(tmp_path):
+    from datetime import timedelta
+    from app import db
+    from app.reminders import write_reminders
+    conn = db.connect(tmp_path / "r.db")
+    db.add_vendor(conn, "ABC", "a@example.com", {})
+    send = lambda day: write_reminders(conn, tmp_path / "out", day, "http://x", "me@example.com", every_days=7)
+    assert len(send(TODAY)[0]) == 1
+    assert send(TODAY + timedelta(days=6)) == ([], 1)
+    assert len(send(TODAY + timedelta(days=7))[0]) == 1

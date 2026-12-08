@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS vendors (
     email TEXT NOT NULL,
     token TEXT NOT NULL UNIQUE,
     {", ".join(f"req_{f} INTEGER" for f in REQ_FIELDS)},
+    last_reminded TEXT,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS certificates (
@@ -36,9 +37,9 @@ def connect(path):
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     have = {row["name"] for row in conn.execute("PRAGMA table_info(vendors)")}
-    for f in REQ_FIELDS:  # databases made before a requirement existed
-        if f"req_{f}" not in have:
-            conn.execute(f"ALTER TABLE vendors ADD COLUMN req_{f} INTEGER")
+    for column in [f"req_{f} INTEGER" for f in REQ_FIELDS] + ["last_reminded TEXT"]:  # older databases
+        if column.split()[0] not in have:
+            conn.execute(f"ALTER TABLE vendors ADD COLUMN {column}")
     return conn
 
 
@@ -120,6 +121,11 @@ def update_vendor(conn, vendor_id, name, email, requirements):
     with conn:
         conn.execute(f"UPDATE vendors SET name = ?, email = ?, {sets} WHERE id = ?",
                      [name, email] + [requirements.get(f) for f in REQ_FIELDS] + [vendor_id])
+
+
+def set_reminded(conn, vendor_id, day):
+    with conn:
+        conn.execute("UPDATE vendors SET last_reminded = ? WHERE id = ?", (day.isoformat(), vendor_id))
 
 
 def new_token(conn, vendor_id):

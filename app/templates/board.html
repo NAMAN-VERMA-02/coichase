@@ -21,7 +21,8 @@
     actually an additional insured: ask the agent to confirm, and keep the endorsements.</p>
 
   {% if sent %}
-    <p class="notice" role="status">Wrote {{ sent }} reminder email{{ "" if sent == "1" else "s" }} to the outbox folder. Nothing was sent.</p>
+    <p class="notice" role="status">Wrote {{ sent }} reminder email{{ "" if sent == "1" else "s" }} to the outbox folder. Nothing was sent.
+      {% if skipped and skipped != "0" %}Skipped {{ skipped }} vendor{{ "" if skipped == "1" else "s" }} reminded in the last {{ every_days }} days.{% endif %}</p>
   {% endif %}
 
   <ul class="cards">
@@ -38,7 +39,8 @@
 
   <form method="post" action="/reminders" class="stack">
     <button class="button quiet" type="submit">Write reminder emails</button>
-    <p class="hint">Writes an email for every vendor who isn't green into the <code>outbox</code> folder; nothing is sent.
+    <p class="hint">Writes an email for every vendor who isn't green and wasn't reminded in the last {{ every_days }} days
+      into the <code>outbox</code> folder; nothing is sent.
       To send one now, open the vendor and use its “Email … a reminder” button, which opens your own email app.</p>
   </form>
 {% endif %}
