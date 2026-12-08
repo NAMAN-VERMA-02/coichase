@@ -220,3 +220,10 @@ def test_all_three_endorsements_share_one_note():
 
 def test_endorsements_not_required_are_ignored():
     assert run(cert(), dict(REQS, waiver_of_subrogation=None, primary_noncontributory=None))[0] == GREEN
+
+
+def test_partly_read_is_yellow_never_green_and_red_still_wins():
+    status, reasons = run(cert(partly_read=["the insured name couldn't be read"]))
+    assert status == YELLOW
+    assert reasons[0] == (YELLOW, "Check this one by hand: the insured name couldn't be read.")
+    assert run(cert(expires_in_days=-1, partly_read=["x"]))[0] == RED

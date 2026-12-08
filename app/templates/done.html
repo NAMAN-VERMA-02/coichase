@@ -12,7 +12,7 @@
 {% endif %}
 
 <section class="result {{ status }}">
-  <span class="badge {{ status }}">{{ STATUS_WORDS[status] }}</span>
+  <span class="badge {{ status }}">{{ label }}</span>
   <ul class="reasons">{% for level, text in reasons %}<li>{{ text }}</li>{% endfor %}</ul>
 </section>
 

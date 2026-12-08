@@ -101,6 +101,7 @@ copied. Without an API key the app still works; vendors type the details in.
 |---|---|---|
 | 🔴 Action needed | no certificate; required cover missing; limit below the requirement (even with the umbrella) or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing; additional insured, waiver of subrogation or primary and non-contributory required but not shown | "Auto cover is $500k, you require $1M." |
 | 🟡 Expiring soon | expires in 1 to 30 days | "General liability cover expires in 21 days (Dec 28, 2026)." |
+| 🟡 Check this one by hand | the uploaded file was only partly read (nothing else red) | "Check this one by hand: part of the file couldn't be read (bottom half blurry)." |
 | 🟢 Meets requirements | everything required is in place for more than 30 days | "All required cover is in place until Mar 1, 2027." |
 
 Choices worth knowing:
@@ -119,6 +120,11 @@ Choices worth knowing:
   turns the vendor red with a reason ("Workers' comp doesn't show a waiver of subrogation for you (the SUBR WVD box
   isn't ticked)."). A marked box is still only a claim: the endorsement is what actually grants it, and even a green
   result says to ask for a copy.
+- **A partly read file is never green.** If the reader says part of the page was unreadable (blurry, cut off, covered
+  by a stamp), or it found no insured name or no policy end date, or the file couldn't be read at all, the review form
+  says so and the saved certificate stays yellow "Check this one by hand", even after the vendor fills in the gaps.
+  What was missed is kept on the server, not in the form, so it can't be dropped. The owner clears it with "I've
+  checked these details against the certificate" on the vendor's page. Red reasons still win over it.
 - Cover you don't require is ignored, even if it's expired, unless the umbrella is relied on.
 - Vendors see the same reasons, worded "we require" instead of "you require".
 

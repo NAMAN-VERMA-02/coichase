@@ -13,7 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import db
 from .checks import ADDL_FIELDS, BOOL_FIELDS, COVERAGES, PRODUCER_FIELDS, SUBR_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
-from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind
+from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind, read_gaps
 from .reminders import settings as reminder_settings
 from .reminders import SUBJECT, mailto, reminder_text, write_reminders
 from .vendors import COLUMNS, FLAGS, parse_amount, parse_vendor, parse_vendors_csv
@@ -24,6 +24,7 @@ EXTENSIONS = {"pdf": "pdf", "jpeg": "jpg", "png": "png", "heic": "heic"}
 STATUS_ORDER = {RED: 0, YELLOW: 1, GREEN: 2}
 # "Meets requirements", not "Covered": a certificate is the vendor's claim, not proof the policy is active.
 STATUS_WORDS = {RED: "Action needed", YELLOW: "Expiring soon", GREEN: "Meets requirements"}
+HAND_CHECK = "Check this one by hand"  # the yellow badge when the file was only partly read
 MAX_UPLOADS_PER_DAY = 20  # per vendor; each upload is a paid Claude call
 basic = HTTPBasic(auto_error=False)
 log = logging.getLogger("coichase")
@@ -133,7 +134,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     def status_of(vendor, audience="owner"):
         cert, row = db.latest_certificate(conn, vendor["id"])
         status, reasons = check(vendor["name"], db.requirements(vendor), cert, today(), audience)
-        return {"vendor": vendor, "cert": cert, "cert_row": row, "status": status, "reasons": reasons}
+        label = HAND_CHECK if status == YELLOW and cert.get("partly_read") else STATUS_WORDS[status]
+        return {"vendor": vendor, "cert": cert, "cert_row": row, "status": status, "reasons": reasons, "label": label}
 
     def required_codes(vendor):
         reqs = db.requirements(vendor)
@@ -246,6 +248,13 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             raise HTTPException(404)
         return FileResponse(uploads / row["file_name"])
 
+    @app.post("/vendors/{vendor_id}/checked", dependencies=[Depends(owner_only)])
+    def checked_by_hand(vendor_id: int):
+        _, row = db.latest_certificate(conn, vendor_or_404(vendor_id)["id"])
+        if row:
+            db.mark_checked(conn, row["id"])
+        return RedirectResponse(f"/vendors/{vendor_id}", status_code=303)
+
     @app.post("/reminders", dependencies=[Depends(owner_only)])
     def send_reminders():
         s = reminder_settings()
@@ -287,19 +296,24 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         (uploads / file_name).write_bytes(data)
 
         if reader is None:
+            db.add_upload(conn, file_name, vendor["id"], [])
             note = "Automatic reading is switched off, so please type the details from your certificate."
             return cert_form(request, vendor, None, owner=owner, file_name=file_name, note=note)
+        fields, gaps = None, ["the file couldn't be read automatically"]
         try:
             fields = reader.extract(data, kind)
+            gaps = read_gaps(fields)
+            note = "We read these details from your file. Please check them and fix anything that's wrong."
         except ExtractionError as e:
             log.warning("could not read %s for vendor %s: %s", file_name, vendor["id"], e)
-            return cert_form(request, vendor, None, owner=owner, file_name=file_name,
-                             note=f"We couldn't read that file: {e} Please type the details below.")
+            note = f"We couldn't read that file: {e} Please type the details below."
         except Exception:
             log.exception("reading %s for vendor %s failed", file_name, vendor["id"])
-            return cert_form(request, vendor, None, owner=owner, file_name=file_name,
-                             note="We couldn't read that file just now. Please type the details below.")
-        note = "We read these details from your file. Please check them and fix anything that's wrong."
+            note = "We couldn't read that file just now. Please type the details below."
+        db.add_upload(conn, file_name, vendor["id"], gaps)
+        if fields and gaps:
+            note = (f"We could only read part of your file: {'; '.join(gaps)}. Please fill in what's missing. "
+                    f"Because the file wasn't fully read, this certificate will be checked by hand.")
         return cert_form(request, vendor, fields, owner=owner, file_name=file_name, note=note)
 
     @app.post("/u/{token}/save", response_class=HTMLResponse)
@@ -308,8 +322,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         form = await request.form()
         owner = form.get("owner") == "1"
         file_name = form.get("file_name") or None
-        if file_name and not (re.fullmatch(rf"{vendor['id']}-[0-9a-f]{{16}}\.(pdf|jpg|png|heic)", file_name)
-                              and (uploads / file_name).exists()):
+        gaps = db.upload_gaps(conn, file_name, vendor["id"]) if file_name else None
+        if gaps is None or not (uploads / file_name).exists():
             file_name = None
 
         cert, errors = {}, []
@@ -326,6 +340,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         if errors:
             return cert_form(request, vendor, cert, owner=owner, file_name=file_name, errors=errors)
 
+        if gaps:
+            cert["partly_read"] = gaps
         db.save_certificate(conn, vendor["id"], cert, "upload" if file_name else "manual", file_name)
         return page(request, "done.html", owner=owner, **status_of(vendor, audience="owner" if owner else "vendor"))
 

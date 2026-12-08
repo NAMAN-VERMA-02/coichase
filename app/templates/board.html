@@ -13,10 +13,10 @@
 {% else %}
   <h1>
     {% if counts.red %}{{ counts.red }} vendor{{ "s need" if counts.red != 1 else " needs" }} attention.
-    {% elif counts.yellow %}Every certificate meets your requirements. {{ counts.yellow }} expire{{ "" if counts.yellow != 1 else "s" }} soon.
+    {% elif counts.yellow %}Nothing needs action now. {{ counts.yellow }} to look at soon.
     {% else %}Every certificate meets your requirements.{% endif %}
   </h1>
-  <p class="muted">{{ counts.red }} action needed · {{ counts.yellow }} expiring soon · {{ counts.green }} meet requirements</p>
+  <p class="muted">{{ counts.red }} action needed · {{ counts.yellow }} to look at soon · {{ counts.green }} meet requirements</p>
   <p class="hint">Based on what each certificate says. A certificate isn't proof the policy is active or that you're
     actually an additional insured: ask the agent to confirm, and keep the endorsements.</p>
 
@@ -28,7 +28,7 @@
     {% for c in cards %}
     <li>
       <a class="card {{ c.status }}" href="/vendors/{{ c.vendor.id }}">
-        <span class="badge {{ c.status }}">{{ STATUS_WORDS[c.status] }}</span>
+        <span class="badge {{ c.status }}">{{ c.label }}</span>
         <strong class="name">{{ c.vendor.name }}</strong>
         <span class="reason">{{ c.reasons[0][1] }}{% if c.reasons|length > 1 %} <span class="muted">+{{ c.reasons|length - 1 }} more</span>{% endif %}</span>
       </a>

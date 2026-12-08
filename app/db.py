@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS certificates (
     file_name TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS uploads (
+    file_name TEXT PRIMARY KEY,
+    vendor_id INTEGER NOT NULL,
+    gaps TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -73,6 +79,28 @@ def save_certificate(conn, vendor_id, data, source, file_name=None):
             "INSERT INTO certificates (vendor_id, data, source, file_name, created_at) VALUES (?, ?, ?, ?, ?)",
             (vendor_id, json.dumps(data), source, file_name, now()),
         )
+
+
+def add_upload(conn, file_name, vendor_id, gaps):
+    """gaps: what couldn't be read from the file, kept here so the vendor can't drop it from the form."""
+    with conn:
+        conn.execute("INSERT INTO uploads (file_name, vendor_id, gaps, created_at) VALUES (?, ?, ?, ?)",
+                     (file_name, vendor_id, json.dumps(gaps), now()))
+
+
+def upload_gaps(conn, file_name, vendor_id):
+    row = conn.execute("SELECT gaps FROM uploads WHERE file_name = ? AND vendor_id = ?",
+                       (file_name, vendor_id)).fetchone()
+    return json.loads(row["gaps"] or "[]") if row else None
+
+
+def mark_checked(conn, certificate_id):
+    """The owner checked a partly read certificate by hand."""
+    row = conn.execute("SELECT data FROM certificates WHERE id = ?", (certificate_id,)).fetchone()
+    data = json.loads(row["data"])
+    data.pop("partly_read", None)
+    with conn:
+        conn.execute("UPDATE certificates SET data = ? WHERE id = ?", (json.dumps(data), certificate_id))
 
 
 def latest_certificate(conn, vendor_id):

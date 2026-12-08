@@ -8,7 +8,7 @@ from datetime import date
 import pdfplumber
 from PIL import Image, ImageOps
 
-from .checks import BOOL_FIELDS, CERT_FIELDS, LIMIT_FIELDS
+from .checks import BOOL_FIELDS, CERT_FIELDS, COVERAGES, LIMIT_FIELDS
 
 MODEL = "claude-sonnet-5-5"
 MAX_BYTES = 10 * 1024 * 1024
@@ -33,13 +33,17 @@ Copy the values printed on it into the JSON fields.
 - Dates as YYYY-MM-DD (two-digit years are 20xx). Limits in whole dollars (1,000,000 -> 1000000).
 - Use "" for text and 0 for limits when the box is blank, unreadable, or holds a placeholder or
   instruction instead of a real value (for example "Policy Number", "Enter Effective Date", "TBD",
-  "xx/xx/xx", "Required", "Insurance Company Name", "Name of Vendor"). Never guess."""
+  "xx/xx/xx", "Required", "Insurance Company Name", "Name of Vendor"). Never guess.
+- unreadable: "" if you could read the whole certificate. Otherwise a few words on what you couldn't read and
+  why (for example "bottom half blurry", "page 2 cut off", "limits column covered by a stamp")."""
+# Not a certificate field: how well the file could be read.
+READ_FIELDS = CERT_FIELDS + ["unreadable"]
 
 
 def output_schema():
     kinds = {f: "integer" for f in LIMIT_FIELDS} | {f: "boolean" for f in BOOL_FIELDS}
-    props = {f: {"type": kinds.get(f, "string")} for f in CERT_FIELDS}
-    return {"type": "object", "properties": props, "required": CERT_FIELDS, "additionalProperties": False}
+    props = {f: {"type": kinds.get(f, "string")} for f in READ_FIELDS}
+    return {"type": "object", "properties": props, "required": READ_FIELDS, "additionalProperties": False}
 
 
 class ExtractionError(Exception):
@@ -62,7 +66,7 @@ def detect_kind(data: bytes):
 def clean(raw):
     """Turn the model's JSON into certificate fields: blanks become None, bad dates are dropped."""
     out = {}
-    for field in CERT_FIELDS:
+    for field in READ_FIELDS:
         value = raw.get(field)
         if field in BOOL_FIELDS:
             out[field] = value is True
@@ -76,6 +80,18 @@ def clean(raw):
         else:
             out[field] = (value or "").strip() or None
     return out
+
+
+def read_gaps(fields):
+    """What a read left out, in words. Empty when the file was read in full."""
+    gaps = []
+    if fields.get("unreadable"):
+        gaps.append(f"part of the file couldn't be read ({fields['unreadable']})")
+    if not fields.get("insured_name"):
+        gaps.append("the insured name couldn't be read")
+    if not any(fields.get(f"{code}_expires") for code in COVERAGES):
+        gaps.append("no policy end date could be read")
+    return gaps
 
 
 def image_block(data: bytes, kind: str):

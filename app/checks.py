@@ -167,6 +167,10 @@ def check(vendor_name, requirements, cert, today, audience="owner"):
                              + (("ask for a copy." if one else "ask for copies.") if owner
                                 else ("please send us a copy too." if one else "please send us copies too."))))
 
+    if cert.get("partly_read"):  # the file was only partly read, so a person has to compare it
+        who = "Check this one by hand" if owner else "We'll check this one by hand"
+        reasons.insert(0, (YELLOW, f"{who}: {'; '.join(cert['partly_read'])}."))
+
     reds = [r for r in reasons if r[0] == RED]
     yellows = [r for r in reasons if r[0] == YELLOW]
     if reds:

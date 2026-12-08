@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from app.checks import CERT_FIELDS
+from app.extract import READ_FIELDS
 from app.extract import ClaudeExtractor, ExtractionError, clean, image_block
 
 SAMPLE_PDF = Path(__file__).parent.parent / "eval" / "samples" / "s07.pdf"
@@ -26,7 +26,7 @@ class StubClient:
 
 
 def full_reply(**values):
-    reply = {f: 0 if f.endswith(("_occurrence", "_aggregate", "_single", "_accident")) else "" for f in CERT_FIELDS}
+    reply = {f: 0 if f.endswith(("_occurrence", "_aggregate", "_single", "_accident")) else "" for f in READ_FIELDS}
     reply.update(values)
     return reply
 
@@ -44,7 +44,7 @@ def test_request_shape_and_cleaning():
 
     call = client.calls[0]
     assert call["model"] == "claude-sonnet-5-5"
-    assert call["output_config"]["format"]["schema"]["required"] == CERT_FIELDS
+    assert call["output_config"]["format"]["schema"]["required"] == READ_FIELDS
     assert call["fallbacks"] == "default"
     image = call["messages"][0]["content"][0]
     assert image["source"]["media_type"] == "image/jpeg"
@@ -88,3 +88,11 @@ def test_clean_rejects_negative_and_non_int_limits():
 def test_clean_additional_insured_is_strictly_boolean():
     out = clean({"gl_addl_insd": True, "auto_addl_insd": "Y"})
     assert (out["gl_addl_insd"], out["auto_addl_insd"], out["umb_addl_insd"]) == (True, False, False)
+
+
+def test_read_gaps():
+    from app.extract import read_gaps
+    full = {"insured_name": "ABC", "gl_expires": "2027-01-01", "unreadable": None}
+    assert read_gaps(full) == []
+    assert read_gaps(full | {"unreadable": "stamp over limits"}) == ["part of the file couldn't be read (stamp over limits)"]
+    assert read_gaps({}) == ["the insured name couldn't be read", "no policy end date could be read"]

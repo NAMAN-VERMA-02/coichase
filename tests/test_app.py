@@ -22,8 +22,10 @@ READ_FIELDS = {
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("COICHASE_OWNER_PASSWORD", "s3cret")
     monkeypatch.setenv("COICHASE_OUTBOX", str(tmp_path / "outbox"))
-    app = create_app(tmp_path / "test.db", tmp_path / "uploads", FakeExtractor(READ_FIELDS), today=lambda: TODAY)
+    reader = FakeExtractor(READ_FIELDS)
+    app = create_app(tmp_path / "test.db", tmp_path / "uploads", reader, today=lambda: TODAY)
     c = TestClient(app)
+    c.reader = reader
     c.auth = ("owner", "s3cret")
     c.post("/vendors/import", files={"file": ("v.csv", b"name,email,gl_each_occurrence,gl_aggregate,auto\n"
                                                   b"ABC Plumbing LLC,abc@example.com,1M,2M,1M\n"
@@ -260,3 +262,33 @@ def test_waiver_and_primary_noncontributory_requirements(client):
     assert "please send us copies too" in done.text
     page = client.get(f"/vendors/{vid}").text
     assert "Meets requirements" in page and "Waiver of subrogation marked" in page
+
+
+def test_partly_read_file_is_yellow_until_the_owner_checks_it(client):
+    vid, token = vendor_id_of(client, "Sparks Electric"), token_of(client, "Sparks Electric")
+    client.reader.fields = READ_FIELDS | {"insured_name": "", "unreadable": "bottom half blurry"}
+    review = client.post(f"/u/{token}/upload", files={"file": ("cert.png", PNG, "image/png")})
+    assert "We could only read part of your file" in review.text and "bottom half blurry" in review.text
+
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"insured_name": "Sparks Electric", "file_name": file_name}
+    done = client.post(f"/u/{token}/save", data=form).text
+    assert ("We&#39;ll check this one by hand: part of the file couldn&#39;t be read (bottom half blurry); "
+            "the insured name couldn&#39;t be read.") in done
+    board = client.get("/").text
+    assert "Check this one by hand" in board and "Meets requirements</span>" not in board
+
+    assert client.post(f"/vendors/{vid}/checked", auth=("owner", "wrong")).status_code == 401
+    page = client.post(f"/vendors/{vid}/checked").text
+    assert "Meets requirements" in page and "by hand" not in page
+
+
+def test_unreadable_file_is_never_green(client):
+    token = token_of(client, "Sparks Electric")
+    client.reader.fields = {}  # nothing could be read
+    review = client.post(f"/u/{token}/upload", files={"file": ("cert.png", PNG, "image/png")})
+    file_name = review.text.split('name="file_name" value="')[1].split('"')[0]
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"insured_name": "Sparks Electric", "file_name": file_name}
+    client.post(f"/u/{token}/save", data=form)
+    page = client.get(f"/vendors/{vendor_id_of(client, 'Sparks Electric')}").text
+    assert "Check this one by hand: the insured name couldn&#39;t be read; no policy end date could be read." in page

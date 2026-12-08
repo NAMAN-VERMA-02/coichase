@@ -5,9 +5,14 @@
 <h1>{{ vendor.name }}</h1>
 
 <section class="result {{ status }}">
-  <span class="badge {{ status }}">{{ STATUS_WORDS[status] }}</span>
+  <span class="badge {{ status }}">{{ label }}</span>
   <ul class="reasons">{% for level, text in reasons %}<li>{{ text }}</li>{% endfor %}</ul>
   {% if reminder %}<a class="button small" href="{{ reminder }}">Email {{ vendor.name }} a reminder</a>{% endif %}
+  {% if cert and cert.partly_read %}
+  <form method="post" action="/vendors/{{ vendor.id }}/checked">
+    <button class="button quiet small" type="submit">I've checked these details against the certificate</button>
+  </form>
+  {% endif %}
 </section>
 
 {% if new_link %}
