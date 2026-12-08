@@ -24,7 +24,11 @@ CERT_FIELDS = ["insured_name"] + [
 ]
 # The ADDL INSD box on an ACORD 25. The workers' comp row has none.
 ADDL_FIELDS = [f"{code}_addl_insd" for code in ("gl", "auto", "umb")]
-CERT_FIELDS += ADDL_FIELDS
+# The SUBR WVD box: every row has one, workers' comp included.
+SUBR_FIELDS = [f"{code}_subr_wvd" for code in COVERAGES]
+# Primary and non-contributory has no box; it's written in the Description of Operations.
+BOOL_FIELDS = ADDL_FIELDS + SUBR_FIELDS + ["primary_noncontributory"]
+CERT_FIELDS += BOOL_FIELDS
 # The PRODUCER box: the insurance agent who can confirm the policies are real and active.
 PRODUCER_FIELDS = ["producer_name", "producer_email", "producer_phone"]
 CERT_FIELDS += PRODUCER_FIELDS
@@ -67,7 +71,7 @@ def check(vendor_name, requirements, cert, today, audience="owner"):
     """Return (status, [(level, reason), ...]).
 
     requirements maps limit fields (e.g. "auto_combined_single") to a dollar amount,
-    0 for "required but any amount", or None for "not required"; and "additional_insured" to truthy or None.
+    0 for "required but any amount", or None for "not required"; and the flags in vendors.FLAGS to truthy or None.
     Reasons at GREEN level are notes that don't change the status.
     """
     owner = audience == "owner"
@@ -135,16 +139,33 @@ def check(vendor_name, requirements, cert, today, audience="owner"):
         if earliest_expiry is None or expires < earliest_expiry:
             earliest_expiry = expires
 
-    if requirements.get("additional_insured"):
-        holder = "you" if owner else "us"
-        can_list = [code for code in shown if f"{code}_addl_insd" in ADDL_FIELDS]
-        missing = [code for code in can_list if not cert.get(f"{code}_addl_insd")]
+    holder = "you" if owner else "us"
+    granted = []  # what the certificate shows, which only an endorsement actually grants
+    for flag, suffix, wording, box in [
+        ("additional_insured", "addl_insd", f"list {holder} as additional insured", "ADDL INSD"),
+        ("waiver_of_subrogation", "subr_wvd", f"show a waiver of subrogation for {holder}", "SUBR WVD"),
+    ]:
+        if not requirements.get(flag):
+            continue
+        can_show = [code for code in shown if f"{code}_{suffix}" in BOOL_FIELDS]
+        missing = [code for code in can_show if not cert.get(f"{code}_{suffix}")]
         for code in missing:
-            reasons.append((RED, f"{COVERAGES[code][0]} doesn't list {holder} as additional insured "
-                                 f"(the ADDL INSD box isn't ticked)."))
-        if can_list and not missing:
-            notes.append((GREEN, "Additional insured is ticked, but only the endorsement actually grants it: "
-                                 + ("ask for a copy." if owner else "please send us a copy too.")))
+            reasons.append((RED, f"{COVERAGES[code][0]} doesn't {wording} (the {box} box isn't ticked)."))
+        if can_show and not missing:
+            granted.append(flag.replace("_", " "))
+    if requirements.get("primary_noncontributory"):
+        if cert.get("primary_noncontributory"):
+            granted.append("primary and non-contributory wording")
+        else:
+            reasons.append((RED, f"The certificate doesn't say {'their' if owner else 'your'} cover is primary and "
+                                 f"non-contributory (it's usually written in the Description of Operations box)."))
+    if granted:
+        one = len(granted) == 1
+        what = " and ".join(granted)
+        notes.append((GREEN, f"{what[0].upper()}{what[1:]} {'is' if one else 'are'} shown, but only the "
+                             f"endorsement{'' if one else 's'} actually grant{'s it' if one else ' them'}: "
+                             + (("ask for a copy." if one else "ask for copies.") if owner
+                                else ("please send us a copy too." if one else "please send us copies too."))))
 
     reds = [r for r in reasons if r[0] == RED]
     yellows = [r for r in reasons if r[0] == YELLOW]

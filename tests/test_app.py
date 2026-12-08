@@ -240,3 +240,23 @@ def test_vendor_page_offers_reminder_and_agent_check(client):
     assert "Acme Insurance Agency · 555-0100" in page
     verify = page.split('href="mailto:certs@acme-agency.example')[1].split('"')[0]
     assert "GL1" in verify and "CA1" in verify
+
+
+def test_waiver_and_primary_noncontributory_requirements(client):
+    vid, token = vendor_id_of(client, "Sparks Electric"), token_of(client, "Sparks Electric")
+    client.post(f"/vendors/{vid}/edit", data={"name": "Sparks Electric", "email": "jo@example.com",
+                                              "gl_each_occurrence": "1M", "waiver_of_subrogation": "yes",
+                                              "primary_noncontributory": "yes"})
+    edit = client.get(f"/vendors/{vid}/edit").text
+    assert 'name="waiver_of_subrogation" value="yes" checked' in edit
+    assert 'name="primary_noncontributory" value="yes" checked' in edit
+    upload_page = client.get(f"/u/{token}").text
+    assert "Waiver of subrogation" in upload_page and "Primary and non-contributory" in upload_page
+
+    form = {k: str(v) for k, v in READ_FIELDS.items()} | {"insured_name": "Sparks Electric"}
+    red = client.post(f"/u/{token}/save", data=form).text
+    assert "the SUBR WVD box isn&#39;t ticked" in red and "primary and non-contributory" in red
+    done = client.post(f"/u/{token}/save", data=form | {"gl_subr_wvd": "yes", "primary_noncontributory": "yes"})
+    assert "please send us copies too" in done.text
+    page = client.get(f"/vendors/{vid}").text
+    assert "Meets requirements" in page and "Waiver of subrogation marked" in page

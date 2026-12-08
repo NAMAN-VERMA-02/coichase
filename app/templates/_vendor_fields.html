@@ -11,5 +11,7 @@
   </div>
   {% endfor %}
 </div>
-<label class="check"><input type="checkbox" name="additional_insured" value="yes" {% if (form.additional_insured or '')|lower in ('yes', 'y', 'required') %}checked{% endif %}>
-  They must list you as additional insured</label>
+{% for flag, text in [("additional_insured", "They must list you as additional insured"), ("waiver_of_subrogation", "They must waive subrogation against you"), ("primary_noncontributory", "Their cover must be primary and non-contributory")] %}
+<label class="check"><input type="checkbox" name="{{ flag }}" value="yes" {% if (form[flag] or '')|lower in ('yes', 'y', 'required') %}checked{% endif %}>
+  {{ text }}</label>
+{% endfor %}

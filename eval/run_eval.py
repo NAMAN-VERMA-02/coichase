@@ -18,12 +18,12 @@ from pathlib import Path
 import pdfplumber
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from app.checks import ADDL_FIELDS, CERT_FIELDS, LIMIT_FIELDS, PRODUCER_FIELDS, normalize_name  # noqa: E402
+from app.checks import BOOL_FIELDS, CERT_FIELDS, LIMIT_FIELDS, PRODUCER_FIELDS, normalize_name  # noqa: E402
 from app.extract import ClaudeExtractor  # noqa: E402
 
 HERE = Path(__file__).parent
-# shortcut: the ADDL INSD and PRODUCER boxes aren't hand-labelled yet, so they aren't scored. Label them to score them.
-CERT_FIELDS = [f for f in CERT_FIELDS if f not in ADDL_FIELDS + PRODUCER_FIELDS]
+# shortcut: the ADDL INSD, SUBR WVD, primary/non-contributory and PRODUCER boxes aren't hand-labelled yet, so they aren't scored. Label them to score them.
+CERT_FIELDS = [f for f in CERT_FIELDS if f not in BOOL_FIELDS + PRODUCER_FIELDS]
 
 
 def same(field, expected, got):

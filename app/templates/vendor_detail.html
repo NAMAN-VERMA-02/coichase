@@ -42,6 +42,7 @@
   <dl class="facts">
     <dt>Insured</dt><dd>{{ cert.insured_name or "—" }}</dd>
     <dt>Agent</dt><dd>{{ cert.producer_name or "Not shown" }}{% if cert.producer_phone %} · {{ cert.producer_phone }}{% endif %}{% if cert.producer_email %} · {{ cert.producer_email }}{% endif %}</dd>
+    <dt>Primary and non-contributory</dt><dd>{{ "Stated" if cert.primary_noncontributory else "Not stated" }}</dd>
     {% for code, (cover, limits) in COVERAGES.items() %}
       {% if cert[code ~ "_policy"] or cert[code ~ "_expires"] or cert[code ~ "_insurer"] %}
       <dt>{{ cover }}</dt>
@@ -49,6 +50,7 @@
         {{ cert[code ~ "_insurer"] or "Insurer not shown" }} · {{ cert[code ~ "_policy"] or "no policy number" }}<br>
         {{ cert[code ~ "_effective"] or "?" }} to {{ cert[code ~ "_expires"] or "?" }}<br>
         {% if cert[code ~ "_addl_insd"] %}Additional insured marked<br>{% endif %}
+        {% if cert[code ~ "_subr_wvd"] %}Waiver of subrogation marked<br>{% endif %}
         {% for f, _ in limits %}{{ BOX_LABELS[code ~ "_" ~ f] }}: {{ "${:,}".format(cert[code ~ "_" ~ f]) if cert[code ~ "_" ~ f] else "—" }}{% if not loop.last %} · {% endif %}{% endfor %}
       </dd>
       {% endif %}

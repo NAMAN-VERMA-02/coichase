@@ -21,6 +21,8 @@
   <label class="check"><input type="checkbox" name="{{ code }}_addl_insd" value="yes" {% if cert[code ~ '_addl_insd'] %}checked{% endif %}>
     “ADDL INSD” is marked on this row</label>
   {% endif %}
+  <label class="check"><input type="checkbox" name="{{ code }}_subr_wvd" value="yes" {% if cert[code ~ '_subr_wvd'] %}checked{% endif %}>
+    “SUBR WVD” is marked on this row</label>
 {% endmacro %}
 
 {% block body %}
@@ -49,6 +51,9 @@
         <input id="producer_phone" name="producer_phone" type="tel" value="{{ cert.producer_phone or '' }}"></div>
     </div>
   </details>
+
+  <label class="check"><input type="checkbox" name="primary_noncontributory" value="yes" {% if cert.primary_noncontributory %}checked{% endif %}>
+    The “Description of operations” box says the cover is primary and non-contributory</label>
 
   {% for code in required %}
   <fieldset>

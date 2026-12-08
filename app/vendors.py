@@ -11,8 +11,9 @@ COLUMNS = {
     "workers_comp": "wc_el_each_accident",
     "umbrella": "umb_each_occurrence",
 }
-FLAG = "additional_insured"  # yes/blank column: must list the owner as additional insured
-REQ_FIELDS = list(COLUMNS.values()) + [FLAG]
+# yes/blank columns: the certificate must show these in the owner's favour
+FLAGS = ["additional_insured", "waiver_of_subrogation", "primary_noncontributory"]
+REQ_FIELDS = list(COLUMNS.values()) + FLAGS
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 YES = {"yes", "y", "required", "statutory"}
 NO = {"", "no", "n", "none", "n/a", "na", "0", "-"}
@@ -46,7 +47,7 @@ def parse_vendors_csv(raw: bytes):
         return [], ["The file is empty."]
 
     headers = [h.strip().lower() for h in reader.fieldnames]
-    errors = [f"Unknown column “{h}”." for h in headers if h and h not in COLUMNS and h not in ("name", "email", FLAG)]
+    errors = [f"Unknown column “{h}”." for h in headers if h and h not in COLUMNS and h not in ["name", "email"] + FLAGS]
     missing = [c for c in ("name", "email") if c not in headers]
     if missing:
         errors.append(f"Missing column{'s' if len(missing) > 1 else ''}: {', '.join(missing)}.")
@@ -88,8 +89,9 @@ def parse_vendor(row):
             requirements[field] = parse_amount(row.get(column) or "", allow_yes=column == "workers_comp")
         except ValueError as e:
             errors.append(f"{column}: {e}.")
-    flag = (row.get(FLAG) or "").strip().lower()
-    requirements[FLAG] = True if flag in YES else None
-    if flag not in YES | NO:
-        errors.append(f"{FLAG}: write yes, or leave it blank.")
+    for column in FLAGS:
+        flag = (row.get(column) or "").strip().lower()
+        requirements[column] = True if flag in YES else None
+        if flag not in YES | NO:
+            errors.append(f"{column}: write yes, or leave it blank.")
     return {"name": name, "email": email, "requirements": requirements}, errors

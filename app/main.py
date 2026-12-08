@@ -12,11 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import db
-from .checks import ADDL_FIELDS, COVERAGES, PRODUCER_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
+from .checks import ADDL_FIELDS, BOOL_FIELDS, COVERAGES, PRODUCER_FIELDS, SUBR_FIELDS, GREEN, LIMIT_FIELDS, RED, YELLOW, check, money
 from .extract import MAX_BYTES, ExtractionError, default_extractor, detect_kind
 from .reminders import settings as reminder_settings
 from .reminders import SUBJECT, mailto, reminder_text, write_reminders
-from .vendors import COLUMNS, FLAG, parse_amount, parse_vendor, parse_vendors_csv
+from .vendors import COLUMNS, FLAGS, parse_amount, parse_vendor, parse_vendors_csv
 
 HERE = Path(__file__).parent
 TOKEN_SHAPE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
@@ -59,7 +59,11 @@ def describe_requirements(reqs):
         amounts = [f"{money(reqs[f])} {REQUIREMENT_WORDS[f]}" for f in fields if reqs[f]]
         lines.append(f"{cover}: {', '.join(amounts)}" if amounts else cover)
     if reqs.get("additional_insured"):
-        lines.append("You as additional insured")
+        lines.append("Additional insured")
+    if reqs.get("waiver_of_subrogation"):
+        lines.append("Waiver of subrogation")
+    if reqs.get("primary_noncontributory"):
+        lines.append("Primary and non-contributory")
     return lines
 
 
@@ -87,7 +91,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     app = FastAPI(title="coichase", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
-    templates.env.globals.update(COVERAGES=COVERAGES, ADDL_FIELDS=ADDL_FIELDS, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
+    templates.env.globals.update(COVERAGES=COVERAGES, ADDL_FIELDS=ADDL_FIELDS, SUBR_FIELDS=SUBR_FIELDS, STATUS_WORDS=STATUS_WORDS, BOX_LABELS=BOX_LABELS,
                                  describe=lambda vendor: describe_requirements(db.requirements(vendor)))
 
     @app.middleware("http")
@@ -208,7 +212,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         for column, field in COLUMNS.items():
             value = reqs[field]
             form[column] = "" if value is None else "yes" if value == 0 else f"{value:,}"
-        form[FLAG] = "yes" if reqs[FLAG] else ""
+        form |= {flag: "yes" if reqs[flag] else "" for flag in FLAGS}
         return page(request, "vendor_edit.html", vendor=vendor, form=form, errors=[])
 
     @app.post("/vendors/{vendor_id}/edit", dependencies=[Depends(owner_only)])
@@ -311,7 +315,7 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         cert, errors = {}, []
         for field in ["insured_name"] + PRODUCER_FIELDS + [f"{c}_{p}" for c in COVERAGES for p in ("insurer", "policy", "effective", "expires")]:
             cert[field] = (form.get(field) or "").strip() or None
-        for field in ADDL_FIELDS:
+        for field in BOOL_FIELDS:
             cert[field] = form.get(field) == "yes"
         for field in LIMIT_FIELDS:
             try:

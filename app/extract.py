@@ -8,7 +8,7 @@ from datetime import date
 import pdfplumber
 from PIL import Image, ImageOps
 
-from .checks import ADDL_FIELDS, CERT_FIELDS, LIMIT_FIELDS
+from .checks import BOOL_FIELDS, CERT_FIELDS, LIMIT_FIELDS
 
 MODEL = "claude-sonnet-5-5"
 MAX_BYTES = 10 * 1024 * 1024
@@ -26,6 +26,10 @@ Copy the values printed on it into the JSON fields.
 - insured_name: the insured business name only, without address.
 - producer_name, producer_email, producer_phone: the insurance agency in the PRODUCER box (name only, no address).
 - addl_insd: true only if that row's ADDL INSD box is marked (Y or X).
+- subr_wvd: true only if that row's SUBR WVD box is marked (Y or X), or the Description of Operations says
+  a waiver of subrogation applies to that coverage.
+- primary_noncontributory: true only if the Description of Operations (or remarks) says the insurance is
+  primary and non-contributory.
 - Dates as YYYY-MM-DD (two-digit years are 20xx). Limits in whole dollars (1,000,000 -> 1000000).
 - Use "" for text and 0 for limits when the box is blank, unreadable, or holds a placeholder or
   instruction instead of a real value (for example "Policy Number", "Enter Effective Date", "TBD",
@@ -33,7 +37,7 @@ Copy the values printed on it into the JSON fields.
 
 
 def output_schema():
-    kinds = {f: "integer" for f in LIMIT_FIELDS} | {f: "boolean" for f in ADDL_FIELDS}
+    kinds = {f: "integer" for f in LIMIT_FIELDS} | {f: "boolean" for f in BOOL_FIELDS}
     props = {f: {"type": kinds.get(f, "string")} for f in CERT_FIELDS}
     return {"type": "object", "properties": props, "required": CERT_FIELDS, "additionalProperties": False}
 
@@ -60,7 +64,7 @@ def clean(raw):
     out = {}
     for field in CERT_FIELDS:
         value = raw.get(field)
-        if field in ADDL_FIELDS:
+        if field in BOOL_FIELDS:
             out[field] = value is True
         elif field in LIMIT_FIELDS:
             out[field] = value if isinstance(value, int) and value > 0 else None

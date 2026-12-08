@@ -186,3 +186,37 @@ def test_additional_insured_not_asked_of_workers_comp_and_ignored_when_not_requi
     assert run(wc, reqs)[0] == GREEN
     assert run(cert())[0] == GREEN
     assert len(run(wc, reqs)[1]) == 1  # no "additional insured is ticked" note when no row can carry it
+
+
+def test_waiver_of_subrogation_required_on_every_row_including_workers_comp():
+    reqs = dict(REQS, wc_el_each_accident=0, waiver_of_subrogation=True)
+    wc = dict(wc_insurer="State Fund", wc_policy="WC1", wc_expires="2027-06-01")
+    status, reasons = run(cert(gl_subr_wvd=True, auto_subr_wvd=True, **wc), reqs)
+    assert status == RED
+    assert reasons == [(RED, "Workers' comp doesn't show a waiver of subrogation for you (the SUBR WVD box isn't ticked).")]
+
+    status, reasons = run(cert(gl_subr_wvd=True, auto_subr_wvd=True, wc_subr_wvd=True, **wc), reqs)
+    assert status == GREEN
+    assert reasons[-1] == (GREEN, "Waiver of subrogation is shown, but only the endorsement actually grants it: ask for a copy.")
+
+
+def test_primary_noncontributory_required():
+    reqs = dict(REQS, primary_noncontributory=True)
+    status, reasons = check("ABC Plumbing LLC", reqs, cert(), TODAY, audience="vendor")
+    assert status == RED
+    assert reasons == [(RED, "The certificate doesn't say your cover is primary and non-contributory "
+                             "(it's usually written in the Description of Operations box).")]
+    assert run(cert(primary_noncontributory=True), reqs)[0] == GREEN
+
+
+def test_all_three_endorsements_share_one_note():
+    reqs = dict(REQS, additional_insured=True, waiver_of_subrogation=True, primary_noncontributory=True)
+    rows = {f"{c}_{box}": True for c in ("gl", "auto") for box in ("addl_insd", "subr_wvd")}
+    status, reasons = check("ABC Plumbing LLC", reqs, cert(primary_noncontributory=True, **rows), TODAY, audience="vendor")
+    assert status == GREEN
+    assert reasons[-1] == (GREEN, "Additional insured and waiver of subrogation and primary and non-contributory wording "
+                                  "are shown, but only the endorsements actually grant them: please send us copies too.")
+
+
+def test_endorsements_not_required_are_ignored():
+    assert run(cert(), dict(REQS, waiver_of_subrogation=None, primary_noncontributory=None))[0] == GREEN

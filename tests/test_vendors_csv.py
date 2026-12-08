@@ -16,10 +16,12 @@ def test_good_file():
     assert vendors == [
         {"name": "ABC Plumbing LLC", "email": "office@abc.com", "requirements": {
             "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": None,
-            "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None}},
+            "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None,
+            "waiver_of_subrogation": None, "primary_noncontributory": None}},
         {"name": "Sparks", "email": "jo@sparks.com", "requirements": {
             "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": 500_000,
-            "wc_el_each_accident": 1_000_000, "umb_each_occurrence": 5_000_000, "additional_insured": None}},
+            "wc_el_each_accident": 1_000_000, "umb_each_occurrence": 5_000_000, "additional_insured": None,
+            "waiver_of_subrogation": None, "primary_noncontributory": None}},
     ]
 
 
@@ -38,7 +40,8 @@ def test_quoted_amounts_and_yes():
     assert errors == []
     assert vendors[0]["requirements"] == {
         "gl_each_occurrence": 1_000_000, "gl_aggregate": 2_000_000, "auto_combined_single": 1_000_000,
-        "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None}
+        "wc_el_each_accident": 0, "umb_each_occurrence": None, "additional_insured": None,
+        "waiver_of_subrogation": None, "primary_noncontributory": None}
 
 
 def test_additional_insured_column():
@@ -108,3 +111,12 @@ def test_parse_amount_yes_only_where_allowed():
         parse_amount("1M2")
     with pytest.raises(ValueError):
         parse_amount("$500")
+
+
+def test_endorsement_columns():
+    head = "name,email,waiver_of_subrogation,primary_noncontributory\n"
+    vendors, errors = parse(head + "ABC,a@abc.com,yes,\n")
+    assert errors == []
+    assert vendors[0]["requirements"]["waiver_of_subrogation"] is True
+    assert vendors[0]["requirements"]["primary_noncontributory"] is None
+    assert parse(head + "ABC,a@abc.com,maybe,\n")[1] == ["Row 2: waiver_of_subrogation: write yes, or leave it blank."]

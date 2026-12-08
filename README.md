@@ -71,7 +71,8 @@ Sparks Electric,jo@sparks.com,"$1,000,000","$2,000,000",500k,1M,5M,
 ```
 
 Blank means "not required". Amounts can be `1000000`, `$1M` or `500k`. `workers_comp` is `yes` or an
-employer's-liability amount. `additional_insured` is `yes` (the vendor must list you as additional insured) or blank. If any row has a problem, nothing is imported and every problem is listed with
+employer's-liability amount. `additional_insured`, `waiver_of_subrogation` and `primary_noncontributory` are optional
+columns: `yes` (the certificate must show it in your favour) or blank. If any row has a problem, nothing is imported and every problem is listed with
 its row number (bad email, unknown column, an unquoted `$1,000,000` that spills into the next columns, and so on).
 
 **2. Links.** Each vendor gets a random 32-character link (`secrets.token_urlsafe`). Only someone with the link can
@@ -86,7 +87,8 @@ it's saved. The owner can do the same from a vendor's page.
 
 **4. Reading the certificate.** `app/extract.py` sends the file to Claude (`claude-sonnet-5-5`) with a JSON schema
 for the fields: insured name, and for each of general liability, auto, workers' comp and umbrella: insurer, policy
-number, start and end dates, limits, and whether the row's "ADDL INSD" box is marked; plus the agent in the "PRODUCER" box (name, email, phone). Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
+number, start and end dates, limits, and whether the row's "ADDL INSD" and "SUBR WVD" boxes are marked; whether the
+Description of Operations says the cover is primary and non-contributory; plus the agent in the "PRODUCER" box (name, email, phone). Photos are straightened (EXIF), shrunk to 2000 px and sent as JPEG; HEIC is
 converted first. PDFs are sent as documents by default, so Claude sees the page itself. `COICHASE_PDF_MODE=text`
 sends pdfplumber's text instead (cheaper). The default is "document" because one of the public samples (s15) is a
 scan with a hidden OCR text layer that reads policy `7040309380` as `7U4U3U9380`: having text doesn't mean the
@@ -97,7 +99,7 @@ copied. Without an API key the app still works; vendors type the details in.
 
 | Status | When | Example reason |
 |---|---|---|
-| 🔴 Action needed | no certificate; required cover missing; limit below the requirement (even with the umbrella) or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing; additional insured required but not marked | "Auto cover is $500k, you require $1M." |
+| 🔴 Action needed | no certificate; required cover missing; limit below the requirement (even with the umbrella) or not shown; expired; expires today; not started yet; no expiry date; insured name doesn't match or is missing; additional insured, waiver of subrogation or primary and non-contributory required but not shown | "Auto cover is $500k, you require $1M." |
 | 🟡 Expiring soon | expires in 1 to 30 days | "General liability cover expires in 21 days (Dec 28, 2026)." |
 | 🟢 Meets requirements | everything required is in place for more than 30 days | "All required cover is in place until Mar 1, 2027." |
 
@@ -110,10 +112,13 @@ Choices worth knowing:
   and the reasons say so ("...the umbrella makes up the rest of $2M."). The certificate doesn't show which policies the
   umbrella sits over, so this assumes it covers the ones it's used for; and its each-occurrence limit is also used
   against the general liability aggregate.
-- **Additional insured.** When required, the "ADDL INSD" box must be marked on every required general liability, auto
-  and umbrella row (the workers' comp row has no such box). A marked box is still only a claim: the endorsement is what
-  actually grants it, and even a green result says to ask for a copy. Waiver of subrogation and primary/non-contributory
-  wording are not checked.
+- **Additional insured, waiver of subrogation, primary and non-contributory.** Each is a per-vendor yes/no. When
+  required, the "ADDL INSD" box must be marked on every general liability, auto and umbrella row being checked (the
+  workers' comp row has no such box), and the "SUBR WVD" box on every row being checked, workers' comp included.
+  Primary and non-contributory has no box, so it must be stated in the Description of Operations box. Anything missing
+  turns the vendor red with a reason ("Workers' comp doesn't show a waiver of subrogation for you (the SUBR WVD box
+  isn't ticked)."). A marked box is still only a claim: the endorsement is what actually grants it, and even a green
+  result says to ask for a copy.
 - Cover you don't require is ignored, even if it's expired, unless the umbrella is relied on.
 - Vendors see the same reasons, worded "we require" instead of "you require".
 
