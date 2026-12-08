@@ -69,6 +69,11 @@ def vendor_by_id(conn, vendor_id):
     return conn.execute("SELECT * FROM vendors WHERE id = ?", (vendor_id,)).fetchone()
 
 
+def email_taken(conn, email, except_id=None):
+    """The other vendor already using this email, or None."""
+    return conn.execute("SELECT * FROM vendors WHERE email = ? AND id IS NOT ?", (email, except_id)).fetchone()
+
+
 def vendor_by_token(conn, token):
     return conn.execute("SELECT * FROM vendors WHERE token = ?", (token,)).fetchone()
 

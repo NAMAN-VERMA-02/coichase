@@ -292,3 +292,15 @@ def test_unreadable_file_is_never_green(client):
     client.post(f"/u/{token}/save", data=form)
     page = client.get(f"/vendors/{vendor_id_of(client, 'Sparks Electric')}").text
     assert "Check this one by hand: the insured name couldn&#39;t be read; no policy end date could be read." in page
+
+
+def test_an_email_can_belong_to_only_one_vendor(client):
+    r = client.post("/vendors/add", data={"name": "Other Co", "email": "JO@example.com"})
+    assert r.status_code == 400 and "jo@example.com already belongs to Sparks Electric." in r.text
+    r = client.post("/vendors/import", files={"file": ("v.csv", b"name,email\nOther Co,abc@example.com\n")})
+    assert r.status_code == 400 and "abc@example.com already belongs to ABC Plumbing LLC." in r.text
+    vid = vendor_id_of(client, "ABC Plumbing LLC")
+    r = client.post(f"/vendors/{vid}/edit", data={"name": "ABC Plumbing LLC", "email": "jo@example.com"})
+    assert r.status_code == 400 and "already belongs to Sparks Electric" in r.text
+    assert client.post(f"/vendors/{vid}/edit", data={"name": "ABC", "email": "abc@example.com"}).status_code == 200
+    assert client.app_state.conn.execute("SELECT COUNT(*) FROM vendors").fetchone()[0] == 2

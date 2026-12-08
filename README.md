@@ -74,6 +74,8 @@ Blank means "not required". Amounts can be `1000000`, `$1M` or `500k`. `workers_
 employer's-liability amount. `additional_insured`, `waiver_of_subrogation` and `primary_noncontributory` are optional
 columns: `yes` (the certificate must show it in your favour) or blank. If any row has a problem, nothing is imported and every problem is listed with
 its row number (bad email, unknown column, an unquoted `$1,000,000` that spills into the next columns, and so on).
+An email can belong to only one vendor: adding, editing or importing a vendor with an email another vendor already
+has is refused, so nobody gets the same reminder twice under two names.
 
 **2. Links.** Each vendor gets a random 32-character link (`secrets.token_urlsafe`). Only someone with the link can
 upload for that vendor. A wrong or malformed link shows a calm "link not found" page. If a link reaches the wrong

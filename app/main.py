@@ -172,6 +172,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
             vendors, errors = [], ["That file is too big. A vendor list should be well under 10 MB."]
         else:
             vendors, errors = parse_vendors_csv(raw)
+            errors += [f"{v['email']} already belongs to {taken['name']}." for v in vendors
+                       if (taken := db.email_taken(conn, v["email"]))]
         if errors:
             return page(request, "vendor_new.html", status_code=400, errors=errors, form={})
         for v in vendors:
@@ -182,6 +184,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
     async def add_vendor(request: Request):
         form = {k: str(v) for k, v in (await request.form()).items()}
         vendor, errors = parse_vendor(form)
+        if not errors and (taken := db.email_taken(conn, vendor["email"])):
+            errors = [f"{vendor['email']} already belongs to {taken['name']}."]
         if errors:
             return page(request, "vendor_new.html", status_code=400, errors=errors, form=form)
         vendor_id = db.add_vendor(conn, vendor["name"], vendor["email"], vendor["requirements"])
@@ -222,6 +226,8 @@ def create_app(db_path=None, uploads_dir=None, extractor="default", today=date.t
         vendor = vendor_or_404(vendor_id)
         form = {k: str(v) for k, v in (await request.form()).items()}
         parsed, errors = parse_vendor(form)
+        if not errors and (taken := db.email_taken(conn, parsed["email"], vendor_id)):
+            errors = [f"{parsed['email']} already belongs to {taken['name']}."]
         if errors:
             return page(request, "vendor_edit.html", status_code=400, vendor=vendor, form=form, errors=errors)
         db.update_vendor(conn, vendor_id, parsed["name"], parsed["email"], parsed["requirements"])
