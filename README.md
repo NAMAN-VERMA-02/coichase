@@ -62,7 +62,7 @@ Tests (no API key needed):
 
 ## How it works
 
-![coichase pipeline drawn as a metro map: Vendors → Secret link → Read cert → The check → Board → Reminders](docs/pipeline.svg)
+![coichase pipeline drawn as a circuit board: Vendors → Secret link → Read cert → The check → Board → Reminders](docs/pipeline.svg)
 
 
 **1. Vendors.** Upload a CSV or add vendors one at a time:
